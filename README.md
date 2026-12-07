@@ -7,7 +7,7 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 **Default flow (opens on a map):**
 1. Paste a map link, type a place, or use your location. The app reopens on your last area next time.
 2. You get a loop route on the map. You can change it: tap the map to add a stop there, swap or remove stops, change length or difficulty, or get a new route.
-3. **Walk it from memory.** The map is hidden. **Hint** reveals a bit more each time: how far, how many turns, then the turn directions. **Quick map check** shows the map for 5 seconds. **I'm lost** shows the full map with your path so far. Optional GPS records your path and detects arrival at each stop.
+3. **Walk it from memory.** The map is hidden. **Hint** reveals a bit more each time: how far, how many turns, then the turn directions. **Quick map check** shows the map for 5 seconds. **I'm lost** shows the full map with your path so far and, if you turn it on, a live "you are here" dot. An optional gentle note, "You may be off the route", appears when GPS sees you more than 40 m from the route for two fixes in a row. It never says which way to go. Optional GPS records your path and detects arrival at each stop.
 4. **Results:** a score (from memory, and % of your path on the route) and a map of the route you actually took. Green is on the route and red is off it.
 
 **Practise mode** is the longer drill from the build plan: timed north-up study, then at each stop you point to the start on a dial, then you take the shortcut home and place the stops on a blank map. It's reached from the route screen or from results.
@@ -34,7 +34,7 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 ## Run it
 
 ```
-npm test                       # 33 tests, Node 20+
+npm test                       # 34 tests, Node 20+
 npx serve .                    # or any static server, then open the root page
 ```
 

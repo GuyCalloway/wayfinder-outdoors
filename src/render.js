@@ -111,7 +111,7 @@ function setupCanvas(canvas) {
   const dpr = globalThis.devicePixelRatio || 1;
   const w = canvas.clientWidth || canvas.width;
   const h = canvas.clientHeight || canvas.height;
-  if (canvas.width !== Math.round(w * dpr)) {
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
   }
@@ -277,7 +277,7 @@ function drawOverlays(ctx, view) {
  */
 export function drawMap(canvas, mapData, route, mode = 'study', extra = {}) {
   const ctx = setupCanvas(canvas);
-  const view = extra.view ?? makeView(canvas, route, { extraPoints: extra.track ?? [] });
+  const view = extra.view ?? makeView(canvas, route, { extraPoints: [...(extra.track ?? []), ...(extra.here ? [[extra.here.lat, extra.here.lon]] : [])] });
   const labels = mode === 'study' || mode === 'peek' || mode === 'review';
   drawBase(ctx, view, mapData, { labels });
 
@@ -340,6 +340,7 @@ export function drawMap(canvas, mapData, route, mode = 'study', extra = {}) {
       marker(ctx, gx, gy, COLORS.guess, String(i + 1), 9);
     });
   }
+  if (extra.here) drawHere(ctx, view, extra.here);
   drawOverlays(ctx, view);
   return view;
 }
@@ -367,4 +368,29 @@ function drawChevrons(ctx, view, coords) {
     ctx.stroke();
     ctx.restore();
   }
+}
+
+/** "You are here": blue dot with a faint accuracy circle. */
+function drawHere(ctx, view, { lat, lon, acc }) {
+  const [x, y] = view.toScreen(lat, lon);
+  const r = Math.max(10, (acc ?? 0) * view.scale);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(49,130,206,0.15)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#3182ce';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#fff';
+  ctx.stroke();
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.strokeText('You are here', x, y - 12);
+  ctx.fillStyle = '#2c5282';
+  ctx.fillText('You are here', x, y - 12);
 }

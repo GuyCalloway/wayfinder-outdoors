@@ -38,6 +38,7 @@
   .empty-map { height:min(56vh, 520px); border-radius:12px; border:1px dashed var(--line); display:grid; place-items:center; text-align:center; padding:20px; color:var(--muted); }
   .big { font-size:1.35rem; font-weight:700; }
   .notice { background:#fffaf0; border:1px solid #fbd38d; border-radius:12px; padding:12px; }
+  .nudge { background:#fff5f5; border:1px solid #feb2b2; color:#822727; border-radius:12px; padding:12px; }
   .hint { background:#ebf8ff; border:1px solid #90cdf4; border-radius:12px; padding:12px; }
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:12px; z-index:5; }
   .overlay.on { display:flex; } .overlay .panel { background:#fff; border-radius:14px; padding:10px; width:min(560px,100%); height:min(680px,92vh); display:flex; flex-direction:column; gap:8px; }
@@ -103,6 +104,10 @@
     <div class="notice" id="notice-long" hidden>This is a longer walk. Tell someone where you're going.</div>
     <label class="toggle card" id="gps-toggle-wrap"><input type="checkbox" id="gps-toggle" checked>
       <span><b>Record my path with GPS</b><br><span class="muted">So you can see the route you actually took. Stays on this device. Keep Wayfinder open: tracking pauses if the phone locks.</span></span></label>
+    <label class="toggle card" id="nudge-toggle-wrap"><input type="checkbox" id="nudge-toggle" checked>
+      <span><b>Tell me if I go off the route</b><br><span class="muted">A gentle note if GPS sees you more than 40 m from the route. It won't say which way to go.</span></span></label>
+    <label class="toggle card" id="here-toggle-wrap"><input type="checkbox" id="here-toggle" checked>
+      <span><b>Show where I am on the "I'm lost" map</b><br><span class="muted">A "you are here" dot from GPS. Turn off for a harder walk.</span></span></label>
     <p class="muted">The map is hidden while you walk. <b>Hint</b> and <b>Quick map check</b> are there if you need them, and <b>I'm lost</b> always shows the full map.</p>
     <button class="primary" id="ack">Start walking</button>
     <button id="notice-back">Back to the map</button>
@@ -112,6 +117,7 @@
   <section class="screen" id="s-walk">
     <p class="muted" id="walk-progress"></p>
     <div class="card"><div class="muted">Next</div><div class="big" id="walk-target"></div><div class="muted" id="walk-sub"></div></div>
+    <div class="nudge" id="nudge-box" hidden role="status" aria-live="polite"></div>
     <div class="hint" id="hint-box" hidden></div>
     <p class="muted" id="gps-status"></p>
     <div style="flex:1"></div>

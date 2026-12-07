@@ -72,3 +72,24 @@ test('arrival also counts at the route access point', () => {
   assert.ok(isAtStop({ lat: 51.501, lon: -0.1, acc: 5 }, s));
   assert.ok(route.stops.every((st) => st.access && typeof st.access.lat === 'number'));
 });
+
+test('off-route monitor nudges once per excursion and clears on return', async () => {
+  const { createOffRouteMonitor } = await import('../src/tracking.js');
+  const m = createOffRouteMonitor(route.coords);
+  const [lat, lon] = route.coords[2];
+  const away = destination(lat, lon, 120, 90);
+  const near = { lat, lon, acc: 8 };
+  const far = { ...away, acc: 8 };
+  assert.equal(m.update(near), null);
+  assert.equal(m.update(far), null, 'one stray fix is not enough');
+  assert.equal(m.update(near), null);
+  assert.equal(m.update(far), null);
+  assert.equal(m.update(far), 'off');
+  assert.equal(m.update(far), null, 'no repeat while still off');
+  assert.equal(m.isOff, true);
+  assert.equal(m.update(near), 'back');
+  // a poor fix whose accuracy circle reaches the route does not count
+  const slightly = { ...destination(lat, lon, 50, 90), acc: 20 };
+  assert.equal(m.update(slightly), null);
+  assert.equal(m.update(slightly), null);
+});

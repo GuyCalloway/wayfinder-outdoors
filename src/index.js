@@ -8,7 +8,7 @@ export { openStore } from './storage.js';
 export { drawMap, makeView, slimMapData } from './render.js';
 export { scoreWalk, scoreQuickWalk, pointingError, placementError } from './scoring.js';
 export { WALK_SPEED_KMH, DIFFICULTY } from './generator.js';
-export { startTracking, analyseTrack, isAtStop, distanceToPolyline } from './tracking.js';
+export { startTracking, analyseTrack, isAtStop, distanceToPolyline, createOffRouteMonitor } from './tracking.js';
 export { hintFor, MAX_HINT_LEVEL } from './hints.js';
 
 /** Promise wrapper around the routing worker. */
