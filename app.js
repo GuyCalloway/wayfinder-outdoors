@@ -6,8 +6,14 @@ import {
   openStore, drawMap, scoreWalk, scoreQuickWalk, createRoutingWorker, SAFETY_NOTICE, WALK_SPEED_KMH,
   startTracking, analyseTrack, isAtStop, hintFor, MAX_HINT_LEVEL,
 } from './src/index.js';
+import { loadRemoteConfig, getConfig, APP_VERSION } from './src/config.js';
+import { isNativeApp, getCurrentPosition } from './src/platform.js';
 
 const $ = (id) => document.getElementById(id);
+// Applies the last saved remote config right away, then refreshes it from the website.
+const configReady = loadRemoteConfig();
+const NATIVE = isNativeApp();
+document.documentElement.classList.toggle('native', NATIVE);
 const store = openStore();
 const worker = createRoutingWorker();
 const EXPAND_ENDPOINT = null; // Phase 1b: URL of the Cloudflare Worker /expand endpoint
@@ -100,15 +106,16 @@ $('where-form').addEventListener('submit', async (e) => {
     showError(err, /^(Nominatim|Search) /.test(err.message) ? "Couldn't search for that place right now. Try a map link or coordinates instead." : err.message);
   }
 });
-$('here').onclick = () => {
+$('here').onclick = async () => {
   mapError();
-  if (!navigator.geolocation) return mapError('Location is not available on this device.');
   mapBusy('Finding you…');
-  navigator.geolocation.getCurrentPosition(
-    (p) => loadArea({ lat: p.coords.latitude, lon: p.coords.longitude, label: 'Your location' }),
-    (err) => { mapBusy(); mapError(`Couldn't get your location (${err.message}).`); },
-    { enableHighAccuracy: true, timeout: 15000 },
-  );
+  try {
+    const p = await getCurrentPosition({ timeout: 15000 });
+    loadArea({ lat: p.lat, lon: p.lon, label: 'Your location' });
+  } catch (err) {
+    mapBusy();
+    mapError(`Couldn't get your location (${err.message}). You can paste a map link or type a place instead.`);
+  }
 };
 $('demo-town').onclick = async () => {
   const { syntheticTown } = await import('./src/demoTown.js');
@@ -566,6 +573,13 @@ async function listSaved() {
 // Open on a map straight away: reuse the last area if we have it cached.
 (async () => {
   listSaved();
+  if (NATIVE) {
+    $('gps-note').textContent = 'So you can see the route you actually took. Stays on this phone. Keeps recording if the screen locks, and stops when the walk ends.';
+  }
+  configReady.then((cfg) => {
+    $('service-notice').textContent = cfg.notice ?? '';
+    $('service-notice').hidden = !cfg.notice;
+  });
   // Android "Share → Wayfinder" lands here with ?text= or ?url= (Web Share Target).
   const q = new URLSearchParams(location.search);
   const shared = q.get('url') || q.get('text') || q.get('title');
@@ -582,5 +596,13 @@ async function listSaved() {
   }
 })();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+// The native apps bundle every file, so only the website needs the offline service worker.
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+// ======================= About, licences and privacy =======================
+$('about-open').onclick = () => {
+  $('about-version').textContent = `Version ${APP_VERSION}${NATIVE ? ` · ${globalThis.Capacitor.getPlatform()} app` : ' · web'}`;
+  $('about').classList.add('on');
+};
+$('about-close').onclick = () => $('about').classList.remove('on');
 

@@ -2,12 +2,10 @@
 
 import { bboxAround } from './geo.js';
 
-export const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-];
+import { getConfig } from './config.js';
+
+/** Default public endpoints. The live list comes from config (remote-switchable). */
+export const OVERPASS_ENDPOINTS = getConfig().overpassEndpoints;
 
 export const WALKABLE_HIGHWAYS = [
   'footway', 'path', 'pedestrian', 'living_street', 'residential', 'service', 'unclassified',
@@ -75,6 +73,7 @@ export const MAP_DATA_MESSAGES = {
   server: "OpenStreetMap's map-data servers returned errors. Try again later.",
   busy: "OpenStreetMap's map-data servers are busy right now. Wait a minute and try again.",
   offline: "Couldn't reach OpenStreetMap's map-data servers. Check your connection and try again.",
+  disabled: 'Downloading new map areas is switched off for now. Areas you have opened before still work.',
 };
 // When attempts fail in different ways, report the most actionable one.
 const KIND_PRIORITY = ['badRequest', 'tooBig', 'server', 'busy', 'offline'];
@@ -94,7 +93,13 @@ export function classifyFailure(status, text) {
  * On total failure throws MapDataError with: kind, a friendly message for that kind,
  * failures [{url, status, kind, text}] and detail (one line per failure) for debugging.
  */
-export async function overpassPost(query, { fetchImpl = globalThis.fetch, endpoints = OVERPASS_ENDPOINTS, signal, timeoutMs = 45000, backoffMs = [500, 2500] } = {}) {
+export async function overpassPost(query, { fetchImpl = globalThis.fetch, endpoints = getConfig().overpassEndpoints, signal, timeoutMs = 45000, backoffMs = [500, 2500] } = {}) {
+  if (!endpoints?.length) {
+    const err = new MapDataError(getConfig().notice ?? MAP_DATA_MESSAGES.disabled, 'no Overpass endpoints configured');
+    err.kind = 'disabled';
+    err.failures = [];
+    throw err;
+  }
   const failures = [];
   const start = Math.floor(Math.random() * endpoints.length); // spread load across instances
   for (let round = 0; round < 2; round++) {
