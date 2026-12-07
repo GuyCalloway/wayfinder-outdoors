@@ -1,0 +1,9 @@
+{
+  "name": "wayfinder-outdoors",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phase 1 outdoor walks for Wayfinder: OSM link parsing, Overpass fetch, on-device routing and loop generation",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "license": "UNLICENSED"
+}

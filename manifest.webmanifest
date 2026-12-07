@@ -1,0 +1,13 @@
+{
+  "name": "Wayfinder Outdoors",
+  "short_name": "Wayfinder",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fbfaf7",
+  "theme_color": "#2b6cb0",
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}
