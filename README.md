@@ -34,11 +34,11 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 ## Run it
 
 ```
-npm test                       # 28 tests, Node 20+
+npm test                       # 33 tests, Node 20+
 npx serve .                    # or any static server, then open the root page
 ```
 
-GPS and the service worker need HTTPS (localhost is fine). The home screen has a **Try the demo town** button that uses a synthetic town, so the whole flow works with no network. Add `#debug` to the URL to expose app state as `window.__wo`.
+GPS and the service worker need HTTPS (localhost is fine). The home screen has a **Try the demo town** button that uses a synthetic town, so the whole flow works with no network. **Developer mode** is on automatically on `localhost`, or add `?debug=1` to the URL. It shows the full technical cause under any error (every server tried, its HTTP status and its error text) and exposes app state as `window.__wo`. Everyone else sees a short message for the kind of failure (bad request, area too big, server errors, busy, offline). The details are always logged to the console with a `[wayfinder]` prefix.
 
 To deploy, put the folder on any static host (GitHub Pages, Cloudflare Pages).
 

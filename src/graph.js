@@ -86,11 +86,18 @@ export function buildGraph(osm, opts = {}) {
   const areas = [];
   for (const el of osm.elements ?? []) {
     if (el.type === 'node' && el.lat !== undefined) coords.set(el.id, [el.lat, el.lon]);
+    // "out body geom": node ids plus inline geometry (entries can be null if clipped)
+    if (el.type === 'way' && el.nodes && el.geometry) {
+      el.nodes.forEach((id, i) => {
+        const g = el.geometry[i];
+        if (g && !coords.has(id)) coords.set(id, [g.lat, g.lon]);
+      });
+    }
   }
   for (const el of osm.elements ?? []) {
     const t = el.tags ?? {};
-    if (el.type === 'way' && el.geometry) {
-      areas.push({ id: el.id, tags: t, coords: el.geometry.map((g) => [g.lat, g.lon]) });
+    if (el.type === 'way' && el.geometry && !t.highway) {
+      areas.push({ id: el.id, tags: t, coords: el.geometry.filter(Boolean).map((g) => [g.lat, g.lon]) });
       continue;
     }
     if (el.type === 'way' && t.highway && el.nodes) {

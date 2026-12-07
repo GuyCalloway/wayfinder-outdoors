@@ -18,7 +18,9 @@ const state = {
   walk: null, practise: null, walkId: null,
 };
 
-if (location.hash === '#debug') globalThis.__wo = state;
+// Developer mode: full technical errors in the UI. On for localhost, or add ?debug=1 to the URL.
+const DEV = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || new URLSearchParams(location.search).has('debug') || location.hash === '#debug';
+if (DEV) globalThis.__wo = state;
 
 const CAT_LABEL = { cafe: 'Café', park: 'Park', landmark: 'Landmark', food: 'Food & drink', shop: 'Shop', station: 'Station', junction: 'Junction' };
 const stopLabel = (s) => `${CAT_LABEL[s.category] ?? s.category}${s.name ? ` · ${s.name}` : ''}`;
@@ -34,6 +36,18 @@ function mapBusy(msg) {
 }
 function mapError(msg) {
   $('map-err').textContent = msg ?? '';
+  $('map-err-detail').hidden = true;
+}
+/** Friendly message for everyone; the technical cause too in developer mode. Always logged. */
+function showError(err, fallback) {
+  const friendly = err.name === 'MapDataError' ? err.message : fallback ?? err.message;
+  mapError(friendly);
+  const detail = [err.kind && `kind: ${err.kind}`, err.detail || (err.name !== 'MapDataError' && err.stack) || err.message].filter(Boolean).join('\n');
+  console.warn(`[wayfinder] ${friendly}\n${detail}`);
+  if (DEV) {
+    $('map-err-detail').textContent = detail;
+    $('map-err-detail').hidden = false;
+  }
 }
 
 // ======================= Map screen =======================
@@ -83,8 +97,7 @@ $('where-form').addEventListener('submit', async (e) => {
     await loadArea(await resolveInput($('where').value));
   } catch (err) {
     mapBusy();
-    mapError(err.name === 'MapDataError' || !/^(Overpass|Nominatim|Search) \d/.test(err.message) ? err.message : "OpenStreetMap's servers are busy right now. Wait a minute and try again.");
-    if (err.detail) console.warn('Map data failures:', err.detail);
+    showError(err, /^(Nominatim|Search) /.test(err.message) ? "Couldn't search for that place right now. Try a map link or coordinates instead." : err.message);
   }
 });
 $('here').onclick = () => {
@@ -115,8 +128,7 @@ async function loadArea(loc) {
     await prepareAndGenerate(data);
   } catch (e) {
     mapBusy();
-    mapError(e.name === 'MapDataError' ? e.message : `Couldn't download map data (${e.message}). Check your connection and try again.`);
-    if (e.detail) console.warn('Map data failures:', e.detail);
+    showError(e, "Couldn't download map data. Check your connection and try again.");
   }
 }
 // A longer walk may need a bigger download.

@@ -42,6 +42,7 @@
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:12px; z-index:5; }
   .overlay.on { display:flex; } .overlay .panel { background:#fff; border-radius:14px; padding:10px; width:min(560px,100%); height:min(680px,92vh); display:flex; flex-direction:column; gap:8px; }
   .err { color:#9b2c2c; margin:0; } .err:empty { display:none; }
+  .err-detail { margin:0; padding:10px; background:#1a202c; color:#e2e8f0; border-radius:8px; font:12px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-word; max-height:40vh; overflow:auto; }
   .scores { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
   .scores div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px; } .scores b { font-size:1.35rem; display:block; }
   .attr { font-size:.75rem; color:var(--muted); } .attr a { color:inherit; }
@@ -63,6 +64,7 @@
       <button type="button" id="here" title="Use my location" aria-label="Use my location">📍</button>
     </form>
     <p class="err" id="map-err"></p>
+    <pre class="err-detail" id="map-err-detail" hidden></pre>
     <div class="empty-map" id="map-empty">
       <div>
         <p><b>Start with a map.</b> Paste an OpenStreetMap or Google Maps link, type a place, or use your location. You'll get a walking route you can change before you go.</p>
