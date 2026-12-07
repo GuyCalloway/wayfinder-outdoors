@@ -8,10 +8,12 @@
     "test": "node --test test/*.test.js",
     "build": "node scripts/build-web.mjs",
     "assets": "capacitor-assets generate --ios --android --iconBackgroundColor \"#2b6cb0\" --iconBackgroundColorDark \"#1d4f8f\" --splashBackgroundColor \"#fbfaf7\" --splashBackgroundColorDark \"#14191f\"",
-    "sync": "npm run build && cap sync",
-    "ios": "npm run sync && cap open ios",
-    "android": "npm run sync && cap open android",
-    "screenshots": "node scripts/screenshots.cjs"
+    "sync": "cap sync",
+    "ios": "cap sync ios && cap open ios",
+    "android": "cap sync android && cap open android",
+    "screenshots": "node scripts/screenshots.cjs",
+    "postinstall": "node scripts/build-web.mjs",
+    "capacitor:copy:before": "node scripts/build-web.mjs"
   },
   "license": "UNLICENSED",
   "devDependencies": {
