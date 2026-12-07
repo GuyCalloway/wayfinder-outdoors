@@ -4,10 +4,10 @@
 import {
   parseLocationInput, explainUnsupported, fetchArea, radiusForWalk, geocode, resolveOsmObject,
   openStore, drawMap, scoreWalk, scoreQuickWalk, createRoutingWorker, SAFETY_NOTICE, WALK_SPEED_KMH,
-  startTracking, analyseTrack, isAtStop, hintFor, MAX_HINT_LEVEL,
+  startTracking, analyseTrack, isAtStop, hintFor, MAX_HINT_LEVEL, createOffRouteMonitor,
 } from './src/index.js';
 import { loadRemoteConfig, getConfig, APP_VERSION } from './src/config.js';
-import { isNativeApp, getCurrentPosition } from './src/platform.js';
+import { isNativeApp, getCurrentPosition, vibrate } from './src/platform.js';
 
 const $ = (id) => document.getElementById(id);
 // Applies the last saved remote config right away, then refreshes it from the website.
@@ -264,6 +264,8 @@ function showNotice(practise) {
   $('notice-text').textContent = SAFETY_NOTICE;
   $('notice-long').hidden = state.route.estMinutes < 30;
   $('gps-toggle-wrap').hidden = practise;
+  $('nudge-toggle-wrap').hidden = practise || !$('gps-toggle').checked;
+  $('here-toggle-wrap').hidden = practise || !$('gps-toggle').checked;
   $('ack').textContent = practise ? 'Start studying' : 'Start walking';
   afterNotice = practise ? startStudy : startWalk;
   show('s-notice');
@@ -271,12 +273,19 @@ function showNotice(practise) {
 $('start-walk').onclick = async () => { await saveWalk(); showNotice(false); };
 $('practise').onclick = async () => { await saveWalk(); showNotice(true); };
 $('ack').onclick = () => afterNotice();
+$('gps-toggle').addEventListener('change', () => {
+  $('nudge-toggle-wrap').hidden = !$('gps-toggle').checked;
+  $('here-toggle-wrap').hidden = !$('gps-toggle').checked;
+});
 $('notice-back').onclick = () => { show('s-map'); renderEditor(); };
 
 // ======================= Walk (default) =======================
 let tracker = null;
 function startWalk() {
-  const w = (state.walk = { route: state.route, leg: 0, startedAt: Date.now(), hints: [], hintLevel: 0, mapChecks: [], lostUsed: false, arrivals: [], track: [], nearCount: 0 });
+  const w = (state.walk = { route: state.route, leg: 0, startedAt: Date.now(), hints: [], hintLevel: 0, mapChecks: [], lostUsed: false, arrivals: [], track: [], nearCount: 0, nudges: 0 });
+  w.showHere = $('gps-toggle').checked && $('here-toggle').checked;
+  w.offMonitor = $('gps-toggle').checked && $('nudge-toggle').checked ? createOffRouteMonitor(w.route.coords) : null;
+  $('nudge-box').hidden = true;
   $('gps-status').textContent = '';
   if ($('gps-toggle').checked) {
     $('gps-status').textContent = 'Waiting for GPS…';
@@ -292,6 +301,16 @@ function onFix(w, f) {
   if (state.walk !== w) return;
   w.track.push(f);
   $('gps-status').textContent = `Recording your path · ±${Math.round(f.acc)} m`;
+  const change = w.offMonitor?.update(f);
+  if (change === 'off') {
+    w.nudges++;
+    $('nudge-box').textContent = 'You may be off the route.';
+    $('nudge-box').hidden = false;
+    vibrate(200);
+  } else if (change === 'back') {
+    $('nudge-box').hidden = true;
+  }
+  if (lostOpen) drawLostMap(w);
   const target = w.leg < w.route.stops.length ? w.route.stops[w.leg] : w.leg > 0 && w.track.length > 5 ? w.route.start : null;
   if (!target) return;
   w.nearCount = isAtStop(f, target) ? w.nearCount + 1 : 0;
@@ -336,31 +355,43 @@ $('hint').onclick = () => {
 };
 
 let peekTimeout;
-function openOverlay(title, route, { autoCloseMs, track } = {}) {
+function openOverlay(title, route, { autoCloseMs, track, draw = true } = {}) {
   $('overlay-title').textContent = title;
   $('map-overlay').classList.add('on');
   $('overlay-close').hidden = !!autoCloseMs;
-  requestAnimationFrame(() => drawMap($('overlay-map'), state.mapData, route, 'study', track ? { track } : {}));
+  if (draw) requestAnimationFrame(() => drawMap($('overlay-map'), state.mapData, route, 'study', track ? { track } : {}));
   clearTimeout(peekTimeout);
   if (autoCloseMs) peekTimeout = setTimeout(() => $('map-overlay').classList.remove('on'), autoCloseMs);
 }
-$('overlay-close').onclick = () => $('map-overlay').classList.remove('on');
+$('overlay-close').onclick = () => {
+  $('map-overlay').classList.remove('on');
+  lostOpen = false;
+};
 $('peek').onclick = () => {
   const w = state.walk;
   w.mapChecks.push({ leg: w.leg, t: Date.now() });
   openOverlay('Quick map check · 5 seconds', w.route, { autoCloseMs: 5000 });
   setTimeout(showWalkLeg, 5000);
 };
+// I'm lost: full map with the path so far and a live "you are here" dot.
+let lostOpen = false;
+function drawLostMap(w) {
+  const last = w.showHere ? w.track.at(-1) : null;
+  drawMap($('overlay-map'), state.mapData, w.route, 'study', { track: w.track.map((f) => [f.lat, f.lon]), here: last ? { lat: last.lat, lon: last.lon, acc: last.acc } : null });
+}
 $('lost').onclick = () => {
   const w = state.walk;
   w.lostUsed = true;
-  openOverlay('Full map: the route and the way back', w.route, { track: w.track.map((f) => [f.lat, f.lon]) });
+  openOverlay(w.showHere && w.track.length ? 'Full map: you are here' : 'Full map', w.route, { draw: false });
+  lostOpen = true;
+  requestAnimationFrame(() => drawLostMap(w));
 };
 
 async function finishWalk() {
   const w = state.walk;
   tracker?.stop();
   tracker = null;
+  lostOpen = false;
   w.finishedAt = Date.now();
   w.trackAnalysis = analyseTrack(w.route, w.track);
   const sc = scoreQuickWalk(w);
@@ -375,7 +406,7 @@ async function finishWalk() {
     $('result-scores').appendChild(d);
   }
   const lines = [];
-  lines.push(`Hints used: ${sc.hints} · Quick map checks: ${sc.mapChecks}${sc.lostUsed ? ' · used "I\'m lost"' : ''}`);
+  lines.push(`Hints used: ${sc.hints} · Quick map checks: ${sc.mapChecks}${sc.lostUsed ? ' · used "I\'m lost"' : ''}${w.nudges ? ` · off-route alerts: ${w.nudges}` : ''}`);
   if (sc.durationMin !== null) lines.push(`Time: ${sc.durationMin} min (planned about ${sc.plannedMin} min).`);
   if (w.trackAnalysis) {
     const ta = w.trackAnalysis;

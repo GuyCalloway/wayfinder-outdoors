@@ -108,3 +108,34 @@ export function analyseTrack(route, track) {
     offFlags: off,
   };
 }
+
+/**
+ * Watches GPS fixes for leaving the route. update(fix) returns 'off' once when the walker has been
+ * more than `offM` from the route for `fixes` fixes in a row, 'back' once when they return within
+ * `backM`, and null otherwise. It never says which way to go.
+ */
+export function createOffRouteMonitor(coords, { offM = OFF_ROUTE_M, backM = 25, fixes = 2 } = {}) {
+  let streak = 0;
+  let off = false;
+  return {
+    get isOff() {
+      return off;
+    },
+    update(fix) {
+      // Allow for GPS error: a fix only counts as off if even its accuracy circle misses the route.
+      const d = distanceToPolyline(fix.lat, fix.lon, coords) - Math.min(fix.acc ?? 0, 20);
+      if (!off) {
+        streak = d > offM ? streak + 1 : 0;
+        if (streak >= fixes) {
+          off = true;
+          streak = 0;
+          return 'off';
+        }
+      } else if (d <= backM) {
+        off = false;
+        return 'back';
+      }
+      return null;
+    },
+  };
+}

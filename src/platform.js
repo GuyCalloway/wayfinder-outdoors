@@ -94,3 +94,12 @@ export function watchPosition({ onPosition, onError, eco = false }) {
 export function openExternal(url) {
   window.open(url, '_blank', 'noopener');
 }
+
+/** Short buzz. Uses the Haptics plugin in the apps (iOS has no navigator.vibrate), the Vibration API on the web. */
+export function vibrate(ms = 200) {
+  if (isNativeApp()) {
+    plugin('Haptics').then((h) => h.vibrate({ duration: ms })).catch(() => {});
+    return;
+  }
+  globalThis.navigator?.vibrate?.(ms);
+}
