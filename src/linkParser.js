@@ -96,6 +96,8 @@ function parseOsm(url) {
   const hashMap = url.hash.match(/map=(\d+(?:\.\d+)?)\/(-?[\d.]+)\/(-?[\d.]+)/);
   const zoom = hashMap ? hashMap[1] : url.searchParams.get('zoom');
   if (mlat && mlon) return coords(mlat, mlon, zoom, 'osm');
+  // openstreetmap.org centres the #map view on the object, so use it and skip the lookup.
+  if (obj && hashMap) return { ...coords(hashMap[2], hashMap[3], hashMap[1], 'osm'), osmType: obj[1], id: Number(obj[2]) };
   if (obj) return { kind: 'osm-object', osmType: obj[1], id: Number(obj[2]), source: 'osm' };
   if (hashMap) return coords(hashMap[2], hashMap[3], hashMap[1], 'osm');
   const lat = url.searchParams.get('lat');

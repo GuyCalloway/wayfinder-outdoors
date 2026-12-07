@@ -2,7 +2,7 @@
 //   const outdoor = await import('./outdoor/index.js');
 
 export { parseLocationInput, explainUnsupported, decodeOsmShortlink, encodeOsmShortlink } from './linkParser.js';
-export { fetchArea, radiusForWalk, buildOverpassQuery, areaKey } from './overpass.js';
+export { fetchArea, overpassPost, MapDataError, radiusForWalk, buildOverpassQuery, areaKey } from './overpass.js';
 export { geocode, resolveOsmObject } from './geocode.js';
 export { openStore } from './storage.js';
 export { drawMap, makeView, slimMapData } from './render.js';

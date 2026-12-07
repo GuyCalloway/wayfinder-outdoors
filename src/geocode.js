@@ -1,3 +1,5 @@
+import { overpassPost, MapDataError } from './overpass.js';
+
 // Typed search via Nominatim, on submit only (no autocomplete), throttled to 1 request/second,
 // with Photon as a fallback. Results are OSM data.
 
@@ -42,12 +44,32 @@ export async function geocode(query, { near, fetchImpl = globalThis.fetch, lang 
   return results;
 }
 
-/** Resolve an OSM object URL (node/way/relation) to a coordinate via Overpass. */
-export async function resolveOsmObject({ osmType, id }, { fetchImpl = globalThis.fetch } = {}) {
-  const q = `[out:json][timeout:25];${osmType}(${id});out center;`;
-  const res = await fetchImpl('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
-  if (!res.ok) throw new Error(`Overpass ${res.status}`);
-  const el = (await res.json()).elements?.[0];
-  if (!el) throw new Error('OSM object not found');
+/**
+ * Resolve an OSM object URL (node/way/relation) to a coordinate.
+ * Uses the main OSM API first (fast, reliable for single objects), then Overpass as a fallback.
+ */
+export async function resolveOsmObject({ osmType, id }, { fetchImpl = globalThis.fetch, ...opts } = {}) {
+  try {
+    const path = osmType === 'node' ? `node/${id}` : `${osmType}/${id}/full`;
+    const res = await fetchImpl(`https://api.openstreetmap.org/api/0.6/${path}.json`);
+    if (res.ok) {
+      const els = (await res.json()).elements ?? [];
+      const self = els.find((e) => e.type === osmType && e.id === id);
+      const nodes = els.filter((e) => e.type === 'node' && e.lat !== undefined);
+      if (osmType === 'node' && self) return { lat: self.lat, lon: self.lon, label: self.tags?.name };
+      if (nodes.length) {
+        const lat = nodes.reduce((a, n) => a + n.lat, 0) / nodes.length;
+        const lon = nodes.reduce((a, n) => a + n.lon, 0) / nodes.length;
+        return { lat, lon, label: self?.tags?.name };
+      }
+    } else if (res.status === 404 || res.status === 410) {
+      throw new MapDataError("That OpenStreetMap object doesn't exist any more. Try a link to the map view instead.");
+    }
+  } catch (err) {
+    if (err instanceof MapDataError) throw err;
+  }
+  const data = await overpassPost(`[out:json][timeout:25];${osmType}(${id});out center;`, { fetchImpl, ...opts });
+  const el = data.elements?.[0];
+  if (!el) throw new MapDataError("Couldn't find that OpenStreetMap object.");
   return { lat: el.lat ?? el.center.lat, lon: el.lon ?? el.center.lon, label: el.tags?.name };
 }

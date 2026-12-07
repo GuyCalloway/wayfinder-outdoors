@@ -34,7 +34,7 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 ## Run it
 
 ```
-npm test                       # 18 tests, Node 20+
+npm test                       # 28 tests, Node 20+
 npx serve .                    # or any static server, then open the root page
 ```
 

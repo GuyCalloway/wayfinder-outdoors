@@ -83,7 +83,8 @@ $('where-form').addEventListener('submit', async (e) => {
     await loadArea(await resolveInput($('where').value));
   } catch (err) {
     mapBusy();
-    mapError(err.message);
+    mapError(err.name === 'MapDataError' || !/^(Overpass|Nominatim|Search) \d/.test(err.message) ? err.message : "OpenStreetMap's servers are busy right now. Wait a minute and try again.");
+    if (err.detail) console.warn('Map data failures:', err.detail);
   }
 });
 $('here').onclick = () => {
@@ -114,7 +115,8 @@ async function loadArea(loc) {
     await prepareAndGenerate(data);
   } catch (e) {
     mapBusy();
-    mapError(`Couldn't download map data: ${e.message}. Check your connection and try again.`);
+    mapError(e.name === 'MapDataError' ? e.message : `Couldn't download map data (${e.message}). Check your connection and try again.`);
+    if (e.detail) console.warn('Map data failures:', e.detail);
   }
 }
 // A longer walk may need a bigger download.
