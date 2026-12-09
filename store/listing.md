@@ -27,7 +27,7 @@ HOW IT WORKS
 • Study the map, and ask for more landmarks until you feel ready
 • Walk it without the map. Stuck? Ask for a hint, take a 5-second map check, or tap "I'm lost"
 • See how you did: a memory score, how much of your walk was on the route, and your path on the map
-• No finish in mind? Leave it empty for a 15, 30 or 45 minute loop
+• No finish in mind? Choose a circuit: a 15, 30 or 45 minute loop back to where you started
 
 PRACTISE MODE
 Study the route against the clock, point the way home from each stop, then rebuild your route on a blank map. A workout for your sense of direction.

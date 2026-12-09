@@ -21,7 +21,7 @@ const EXPAND_ENDPOINT = null; // Phase 1b: URL of the Cloudflare Worker /expand 
 const state = {
   minutes: 30, difficulty: 'medium', prefs: new Set(['avoidBusy']),
   start: null, end: null, osm: null, mapData: null, route: null, selected: null, editView: null,
-  shortest: null, suggestions: [], choice: 'shortest', hereLoc: null,
+  shortest: null, suggestions: [], choice: 'shortest', hereLoc: null, tripMode: 'p2p',
   walk: null, practise: null, walkId: null,
 };
 
@@ -98,14 +98,30 @@ async function resolveInput(text) {
 }
 
 const MY_LOCATION = 'My location';
+
+// "To a finish" or "Circuit from start".
+function setTripMode(mode) {
+  state.tripMode = mode;
+  $('trip-mode').querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.v === mode);
+    b.setAttribute('aria-selected', String(b.dataset.v === mode));
+  });
+  $('finish-row').hidden = mode === 'loop';
+  $('where').placeholder = mode === 'loop' ? 'Start and finish: a place, map link or coordinates' : 'Start: a place, map link or coordinates';
+}
+$('trip-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && b.dataset.v !== state.tripMode) setTripMode(b.dataset.v);
+});
 const searchError = (err) => showError(err, /^(Nominatim|Search) /.test(err.message) ? "Couldn't search for that place right now. Try a map link or coordinates instead." : err.message);
 
 $('where-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   mapError();
   const startText = $('where').value.trim();
-  const endText = $('where-end').value.trim();
+  const endText = state.tripMode === 'loop' ? '' : $('where-end').value.trim();
   if (!startText) return mapError('Enter where you are starting from, or tap 📍 to use your location.');
+  if (state.tripMode === 'p2p' && !endText) return mapError('Enter where you want to finish, or choose "Circuit from start" to walk back to where you began.');
   mapBusy('Finding those places…');
   try {
     const start = startText === MY_LOCATION && state.hereLoc ? state.hereLoc : await resolveInput(startText);
@@ -125,7 +141,7 @@ $('here').onclick = async () => {
     $('where').value = MY_LOCATION;
     mapBusy();
     // With a finish already entered, go straight on; otherwise let them add one (or leave it for a loop).
-    if ($('where-end').value.trim()) $('where-form').requestSubmit();
+    if (state.tripMode === 'loop' || $('where-end').value.trim()) $('where-form').requestSubmit();
     else $('where-end').focus();
   } catch (err) {
     mapBusy();
@@ -137,11 +153,11 @@ const DEMO_END = { lat: 51.5045, lon: -0.0925, label: 'Demo town park' };
 $('demo-town').onclick = async () => {
   const { syntheticTown } = await import('./src/demoTown.js');
   state.start = DEMO_START;
-  state.end = DEMO_END;
+  state.end = state.tripMode === 'loop' ? null : DEMO_END;
   state.choice = 'shortest';
   state.areaLabel = 'Demo town';
   $('where').value = DEMO_START.label;
-  $('where-end').value = DEMO_END.label;
+  if (state.tripMode === 'p2p') $('where-end').value = DEMO_END.label;
   await prepareAndGenerate(syntheticTown());
 };
 
@@ -220,7 +236,29 @@ async function chooseTrip(choice, seed) {
 function renderChoices() {
   const box = $('trip-choices');
   box.innerHTML = '';
-  if (!state.end || !state.shortest) return;
+  if (!state.end) {
+    // Circuit: pick a length; each is a loop past landmarks back to the start.
+    const loops = [[15, 'Short'], [30, 'Medium'], [45, 'Long']].map(([min, title]) => ({ v: min, title: `${title} circuit`, sub: `about ${fmtKm((min / 60) * WALK_SPEED_KMH * 1000)} · ${min} min` }));
+    for (const o of loops) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `choice${state.minutes === o.v ? ' on' : ''}`;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(state.minutes === o.v));
+      b.innerHTML = '<span></span><small></small>';
+      b.querySelector('span').textContent = o.title;
+      b.querySelector('small').textContent = o.sub;
+      b.onclick = () => {
+        if (state.minutes === o.v) return;
+        state.minutes = o.v;
+        $('minutes').querySelectorAll('button').forEach((x) => x.classList.toggle('on', Number(x.dataset.v) === o.v));
+        reloadForLength();
+      };
+      box.appendChild(b);
+    }
+    return;
+  }
+  if (!state.shortest) return;
   const opts = [{ v: 'shortest', title: 'Shortest', sub: `${fmtKm(state.shortest.lengthM)} · ${state.shortest.estMinutes} min` }, ...state.suggestions.map((x) => ({ v: x.lengthM, title: x.label, sub: `about ${fmtKm(x.lengthM)} · ${x.minutes} min` }))];
   for (const o of opts) {
     const b = document.createElement('button');
@@ -296,11 +334,12 @@ function renderEditor() {
   const p2p = r.mode === 'p2p';
   renderChoices();
   $('loop-controls').hidden = p2p;
+  setTripMode(p2p ? 'p2p' : 'loop');
   $('regen').hidden = p2p && state.choice === 'shortest';
   const stopsText = r.stops.length ? ` · ${r.stops.length} stop${r.stops.length > 1 ? 's' : ''}` : '';
   $('route-summary').textContent = p2p
     ? `${fmtKm(r.lengthM)} to the finish · about ${r.estMinutes} min · ${r.turns.length} turns${stopsText}`
-    : `${fmtKm(r.lengthM)} loop · about ${r.estMinutes} min · ${r.turns.length} turns`;
+    : `${fmtKm(r.lengthM)} circuit · about ${r.estMinutes} min · ${r.turns.length} turns${stopsText}`;
   const list = $('stops-list');
   list.innerHTML = '';
   r.stops.forEach((s, i) => {
@@ -799,6 +838,8 @@ async function listSaved() {
   }
   const last = await store.get('last-area').catch(() => null);
   if (last) {
+    setTripMode('loop');
+    $('where').value = last.label ?? `${last.lat.toFixed(5)}, ${last.lon.toFixed(5)}`;
     state.minutes = last.minutes ?? 30;
     $('minutes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === state.minutes));
     loadArea(last);

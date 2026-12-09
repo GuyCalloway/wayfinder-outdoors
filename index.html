@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="description" content="Walk real streets from memory. Wayfinder builds a walking loop from OpenStreetMap, hides the map, and scores how well you find your way.">
+<meta name="description" content="Walk real streets from memory. Wayfinder plans a walk to a finish or a circuit from OpenStreetMap, hides the map, and scores how well you find your way.">
 <title>Wayfinder Outdoors</title>
 <style>
   :root { --ink:#1f2933; --muted:#616e7c; --line:#d9e2ec; --accent:#2b6cb0; --bg:#fbfaf7; }
@@ -71,12 +71,16 @@
   <!-- ===== Map + editable route (default home) ===== -->
   <section class="screen on" id="s-map">
     <div class="row" style="justify-content:space-between"><h1>Wayfinder Outdoors</h1></div>
+    <div class="seg" id="trip-mode" role="tablist" aria-label="Kind of walk">
+      <button type="button" data-v="p2p" class="on" role="tab" aria-selected="true">To a finish</button>
+      <button type="button" data-v="loop" role="tab" aria-selected="false">Circuit from start</button>
+    </div>
     <form id="where-form" class="trip">
       <div class="row trip-row"><span class="pin pin-s" aria-hidden="true">S</span>
         <input type="text" id="where" placeholder="Start: a place, map link or coordinates" autocomplete="off" enterkeyhint="next" aria-label="Start">
         <button type="button" id="here" title="Start from my location" aria-label="Start from my location">📍</button></div>
-      <div class="row trip-row"><span class="pin pin-f" aria-hidden="true">F</span>
-        <input type="text" id="where-end" placeholder="Finish (leave empty for a loop)" autocomplete="off" enterkeyhint="go" aria-label="Finish"></div>
+      <div class="row trip-row" id="finish-row"><span class="pin pin-f" aria-hidden="true">F</span>
+        <input type="text" id="where-end" placeholder="Finish: a place, map link or coordinates" autocomplete="off" enterkeyhint="go" aria-label="Finish"></div>
       <button type="submit" class="primary">Find routes</button>
     </form>
     <p class="notice" id="service-notice" hidden></p>
@@ -84,7 +88,7 @@
     <pre class="err-detail" id="map-err-detail" hidden></pre>
     <div class="empty-map" id="map-empty">
       <div>
-        <p><b>Where are you walking?</b> Enter a start and a finish: a place name, an OpenStreetMap or Google Maps link, or your location. Then pick the shortest route or a longer one past landmarks, study the map, and walk it from memory. Leave the finish empty for a loop.</p>
+        <p><b>Where are you walking?</b> Walk <b>to a finish</b> (the shortest route or a longer one past landmarks) or a <b>circuit</b> that brings you back to the start. Enter places by name, OpenStreetMap or Google Maps link, or use your location. Then study the map and walk it from memory.</p>
         <button id="demo-town">Try the demo town (works offline)</button>
         <div id="saved" style="margin-top:12px"></div>
       </div>
@@ -97,7 +101,7 @@
       <p class="muted" style="margin:0">Tap the map to add a stop there. Tap a stop to select it.</p>
       <div id="stops-list" style="display:flex;flex-direction:column;gap:6px"></div>
       <div class="row" id="loop-controls">
-        <div class="seg" id="minutes"><button data-v="15">15 min</button><button data-v="30" class="on">30 min</button><button data-v="45">45 min</button></div>
+        <div class="seg" id="minutes" hidden><button data-v="15">15 min</button><button data-v="30" class="on">30 min</button><button data-v="45">45 min</button></div>
         <div class="seg" id="difficulty"><button data-v="easy">Easy</button><button data-v="medium" class="on">Medium</button><button data-v="hard">Hard</button></div>
       </div>
       <details><summary>Route options</summary>
@@ -216,7 +220,7 @@
 <div class="overlay" id="about"><div class="panel" style="height:auto;max-height:92vh;overflow:auto">
   <div class="row" style="justify-content:space-between"><b>About Wayfinder Outdoors</b><button id="about-close">Close</button></div>
   <p class="muted" id="about-version"></p>
-  <p>Wayfinder builds walking loops from real map data so you can practise finding your way from memory.</p>
+  <p>Wayfinder plans walking routes from real map data so you can practise finding your way from memory.</p>
   <h2>Map data</h2>
   <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License (ODbL)</a>. Wayfinder isn't made or endorsed by OpenStreetMap or the OpenStreetMap Foundation.</p>
   <p>Streets and places are downloaded from public <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noopener">Overpass API</a> servers. Place search uses <a href="https://nominatim.org/" target="_blank" rel="noopener">Nominatim</a>, with <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon by komoot</a> as a backup. Spot a mistake on the map? <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Help fix it on OpenStreetMap</a>.</p>
