@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Map data lives in IndexedDB, not here.
-const CACHE = 'wayfinder-outdoors-v2';
+const CACHE = 'wayfinder-outdoors-v3';
 const SHELL = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './src/index.js', './src/linkParser.js', './src/overpass.js', './src/geocode.js', './src/storage.js',

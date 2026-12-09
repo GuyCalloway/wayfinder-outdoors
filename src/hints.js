@@ -4,12 +4,13 @@
 
 export function hintFor(route, legIndex, level) {
   const back = legIndex >= route.stops.length;
-  const target = back ? route.start : route.stops[legIndex];
+  const finish = route.end ?? route.start;
+  const target = back ? finish : route.stops[legIndex];
   const leg = route.legs[legIndex];
   if (!leg) return null;
   const legNodes = new Set(leg.nodes.slice(1, -1));
   const turns = route.turns.filter((t) => legNodes.has(t.nodeId));
-  const what = back ? 'The start' : 'This stop';
+  const what = back ? (route.mode === 'p2p' ? 'The finish' : 'The start') : 'This stop';
   if (level === 1) {
     const street = target.street ?? null;
     const dist = leg.lengthM >= 1000 ? `${(leg.lengthM / 1000).toFixed(1)} km` : `${Math.round(leg.lengthM / 10) * 10} m`;

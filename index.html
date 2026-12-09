@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="description" content="Walk real streets from memory. Wayfinder builds a walking loop from OpenStreetMap, hides the map, and scores how well you find your way.">
+<meta name="description" content="Walk real streets from memory. Wayfinder plans a walk to a finish or a circuit from OpenStreetMap, hides the map, and scores how well you find your way.">
 <title>Wayfinder Outdoors</title>
 <style>
   :root { --ink:#1f2933; --muted:#616e7c; --line:#d9e2ec; --accent:#2b6cb0; --bg:#fbfaf7; }
@@ -41,6 +41,15 @@
   .empty-map { height:min(56vh, 520px); border-radius:12px; border:1px dashed var(--line); display:grid; place-items:center; text-align:center; padding:20px; color:var(--muted); }
   .big { font-size:1.35rem; font-weight:700; }
   .notice { background:#fffaf0; border:1px solid #fbd38d; border-radius:12px; padding:12px; }
+  .trip { display:flex; flex-direction:column; gap:8px; }
+  .trip-row { flex-wrap:nowrap; }
+  .pin { width:26px; height:26px; border-radius:50%; color:#fff; display:grid; place-items:center; font-weight:700; font-size:.8rem; flex:none; }
+  .pin-s { background:#1a202c; } .pin-f { background:#2f855a; }
+  .choices { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; }
+  .choices:empty { display:none; }
+  .choice { text-align:left; padding:8px 11px; line-height:1.25; }
+  .choice small { display:block; color:var(--muted); font-size:.75rem; }
+  .choice.on { background:var(--accent); color:#fff; border-color:var(--accent); } .choice.on small { color:#dbeafe; }
   .nudge { background:#fff5f5; border:1px solid #feb2b2; color:#822727; border-radius:12px; padding:12px; }
   .hint { background:#ebf8ff; border:1px solid #90cdf4; border-radius:12px; padding:12px; }
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); z-index:5; }
@@ -62,17 +71,24 @@
   <!-- ===== Map + editable route (default home) ===== -->
   <section class="screen on" id="s-map">
     <div class="row" style="justify-content:space-between"><h1>Wayfinder Outdoors</h1></div>
-    <form class="row" id="where-form" style="flex-wrap:nowrap">
-      <input type="text" id="where" placeholder="Paste a map link, coordinates or a place" autocomplete="off" enterkeyhint="go">
-      <button type="submit" class="primary">Go</button>
-      <button type="button" id="here" title="Use my location" aria-label="Use my location">📍</button>
+    <div class="seg" id="trip-mode" role="tablist" aria-label="Kind of walk">
+      <button type="button" data-v="p2p" class="on" role="tab" aria-selected="true">To a finish</button>
+      <button type="button" data-v="loop" role="tab" aria-selected="false">Circuit from start</button>
+    </div>
+    <form id="where-form" class="trip">
+      <div class="row trip-row"><span class="pin pin-s" aria-hidden="true">S</span>
+        <input type="text" id="where" placeholder="Start: a place, map link or coordinates" autocomplete="off" enterkeyhint="next" aria-label="Start">
+        <button type="button" id="here" title="Start from my location" aria-label="Start from my location">📍</button></div>
+      <div class="row trip-row" id="finish-row"><span class="pin pin-f" aria-hidden="true">F</span>
+        <input type="text" id="where-end" placeholder="Finish: a place, map link or coordinates" autocomplete="off" enterkeyhint="go" aria-label="Finish"></div>
+      <button type="submit" class="primary">Find routes</button>
     </form>
     <p class="notice" id="service-notice" hidden></p>
     <p class="err" id="map-err"></p>
     <pre class="err-detail" id="map-err-detail" hidden></pre>
     <div class="empty-map" id="map-empty">
       <div>
-        <p><b>Start with a map.</b> Paste an OpenStreetMap or Google Maps link, type a place, or use your location. You'll get a walking route you can change before you go.</p>
+        <p><b>Where are you walking?</b> Walk <b>to a finish</b> (the shortest route or a longer one past landmarks) or a <b>circuit</b> that brings you back to the start. Enter places by name, OpenStreetMap or Google Maps link, or use your location. Then study the map and walk it from memory.</p>
         <button id="demo-town">Try the demo town (works offline)</button>
         <div id="saved" style="margin-top:12px"></div>
       </div>
@@ -80,11 +96,12 @@
     <p class="muted" id="map-busy" hidden></p>
     <canvas class="map" id="edit-map" hidden></canvas>
     <div id="route-panel" hidden style="display:flex;flex-direction:column;gap:10px">
+      <div class="choices" id="trip-choices" role="radiogroup" aria-label="Route length"></div>
       <div class="row" style="justify-content:space-between"><b id="route-summary"></b></div>
       <p class="muted" style="margin:0">Tap the map to add a stop there. Tap a stop to select it.</p>
       <div id="stops-list" style="display:flex;flex-direction:column;gap:6px"></div>
-      <div class="row">
-        <div class="seg" id="minutes"><button data-v="15">15 min</button><button data-v="30" class="on">30 min</button><button data-v="45">45 min</button></div>
+      <div class="row" id="loop-controls">
+        <div class="seg" id="minutes" hidden><button data-v="15">15 min</button><button data-v="30" class="on">30 min</button><button data-v="45">45 min</button></div>
         <div class="seg" id="difficulty"><button data-v="easy">Easy</button><button data-v="medium" class="on">Medium</button><button data-v="hard">Hard</button></div>
       </div>
       <details><summary>Route options</summary>
@@ -95,10 +112,19 @@
           <button class="chip on" data-v="avoidBusy">Avoid busy roads</button>
         </div>
       </details>
-      <div class="row"><button class="grow" id="regen">New route</button><button class="grow primary" id="start-walk">Walk it from memory</button></div>
+      <div class="row"><button class="grow" id="regen">New route</button><button class="grow primary" id="start-walk">Study the map</button></div>
       <button class="link" id="practise">Practise mode: Sharpen your navigation skills. Memorise the map against the clock, point the way home from each stop, then rebuild your route on a blank map.</button>
     </div>
     <p class="attr">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Search by Nominatim. <button class="link attr" id="about-open">About, licences &amp; privacy</button></p>
+  </section>
+
+  <!-- ===== Study before setting off (default flow) ===== -->
+  <section class="screen" id="s-learn">
+    <div class="row" style="justify-content:space-between"><h2>Study the map</h2><button id="learn-back">Back</button></div>
+    <canvas class="map tall" id="learn-map"></canvas>
+    <p class="muted" id="learn-info"></p>
+    <button id="more-landmarks">Show more landmarks</button>
+    <button class="primary" id="set-off">I'm ready – set off</button>
   </section>
 
   <!-- ===== Before you go ===== -->
@@ -194,7 +220,7 @@
 <div class="overlay" id="about"><div class="panel" style="height:auto;max-height:92vh;overflow:auto">
   <div class="row" style="justify-content:space-between"><b>About Wayfinder Outdoors</b><button id="about-close">Close</button></div>
   <p class="muted" id="about-version"></p>
-  <p>Wayfinder builds walking loops from real map data so you can practise finding your way from memory.</p>
+  <p>Wayfinder plans walking routes from real map data so you can practise finding your way from memory.</p>
   <h2>Map data</h2>
   <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License (ODbL)</a>. Wayfinder isn't made or endorsed by OpenStreetMap or the OpenStreetMap Foundation.</p>
   <p>Streets and places are downloaded from public <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noopener">Overpass API</a> servers. Place search uses <a href="https://nominatim.org/" target="_blank" rel="noopener">Nominatim</a>, with <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon by komoot</a> as a backup. Spot a mistake on the map? <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Help fix it on OpenStreetMap</a>.</p>

@@ -4,7 +4,7 @@
 import {
   parseLocationInput, explainUnsupported, fetchArea, radiusForWalk, geocode, resolveOsmObject,
   openStore, drawMap, scoreWalk, scoreQuickWalk, createRoutingWorker, SAFETY_NOTICE, WALK_SPEED_KMH,
-  startTracking, analyseTrack, isAtStop, hintFor, MAX_HINT_LEVEL, createOffRouteMonitor,
+  startTracking, analyseTrack, isAtStop, hintFor, MAX_HINT_LEVEL, createOffRouteMonitor, areaForTrip, MAX_TRIP_M,
 } from './src/index.js';
 import { loadRemoteConfig, getConfig, APP_VERSION } from './src/config.js';
 import { isNativeApp, getCurrentPosition, vibrate } from './src/platform.js';
@@ -20,7 +20,8 @@ const EXPAND_ENDPOINT = null; // Phase 1b: URL of the Cloudflare Worker /expand 
 
 const state = {
   minutes: 30, difficulty: 'medium', prefs: new Set(['avoidBusy']),
-  start: null, osm: null, mapData: null, route: null, selected: null, editView: null,
+  start: null, end: null, osm: null, mapData: null, route: null, selected: null, editView: null,
+  shortest: null, suggestions: [], choice: 'shortest', hereLoc: null, tripMode: 'p2p',
   walk: null, practise: null, walkId: null,
 };
 
@@ -66,7 +67,7 @@ function segmented(id, key, onChange) {
     onChange?.();
   });
 }
-segmented('minutes', 'minutes', () => state.start && reloadForLength());
+segmented('minutes', 'minutes', () => state.start && !state.end && reloadForLength());
 segmented('difficulty', 'difficulty', () => state.route && generate());
 $('prefs').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
@@ -75,6 +76,7 @@ $('prefs').addEventListener('click', async (e) => {
   b.classList.contains('on') ? state.prefs.add(b.dataset.v) : state.prefs.delete(b.dataset.v);
   if (!state.osm) return;
   if (b.dataset.v === 'stepFree' || b.dataset.v === 'avoidBusy') await prepareAndGenerate(state.osm);
+  else if (state.end) await chooseTrip(state.choice);
   else await generate();
 });
 
@@ -95,15 +97,39 @@ async function resolveInput(text) {
   throw new Error(explainUnsupported(r));
 }
 
+const MY_LOCATION = 'My location';
+
+// "To a finish" or "Circuit from start".
+function setTripMode(mode) {
+  state.tripMode = mode;
+  $('trip-mode').querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.v === mode);
+    b.setAttribute('aria-selected', String(b.dataset.v === mode));
+  });
+  $('finish-row').hidden = mode === 'loop';
+  $('where').placeholder = mode === 'loop' ? 'Start and finish: a place, map link or coordinates' : 'Start: a place, map link or coordinates';
+}
+$('trip-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && b.dataset.v !== state.tripMode) setTripMode(b.dataset.v);
+});
+const searchError = (err) => showError(err, /^(Nominatim|Search) /.test(err.message) ? "Couldn't search for that place right now. Try a map link or coordinates instead." : err.message);
+
 $('where-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   mapError();
-  mapBusy('Finding that place…');
+  const startText = $('where').value.trim();
+  const endText = state.tripMode === 'loop' ? '' : $('where-end').value.trim();
+  if (!startText) return mapError('Enter where you are starting from, or tap 📍 to use your location.');
+  if (state.tripMode === 'p2p' && !endText) return mapError('Enter where you want to finish, or choose "Circuit from start" to walk back to where you began.');
+  mapBusy('Finding those places…');
   try {
-    await loadArea(await resolveInput($('where').value));
+    const start = startText === MY_LOCATION && state.hereLoc ? state.hereLoc : await resolveInput(startText);
+    const end = endText ? (endText === MY_LOCATION && state.hereLoc ? state.hereLoc : await resolveInput(endText)) : null;
+    await loadTrip({ start: { lat: start.lat, lon: start.lon, label: start.label ?? startText }, end: end && { lat: end.lat, lon: end.lon, label: end.label ?? endText } });
   } catch (err) {
     mapBusy();
-    showError(err, /^(Nominatim|Search) /.test(err.message) ? "Couldn't search for that place right now. Try a map link or coordinates instead." : err.message);
+    searchError(err);
   }
 });
 $('here').onclick = async () => {
@@ -111,27 +137,154 @@ $('here').onclick = async () => {
   mapBusy('Finding you…');
   try {
     const p = await getCurrentPosition({ timeout: 15000 });
-    loadArea({ lat: p.lat, lon: p.lon, label: 'Your location' });
+    state.hereLoc = { lat: p.lat, lon: p.lon, label: MY_LOCATION };
+    $('where').value = MY_LOCATION;
+    mapBusy();
+    // With a finish already entered, go straight on; otherwise let them add one (or leave it for a loop).
+    if (state.tripMode === 'loop' || $('where-end').value.trim()) $('where-form').requestSubmit();
+    else $('where-end').focus();
   } catch (err) {
     mapBusy();
     mapError(`Couldn't get your location (${err.message}). You can paste a map link or type a place instead.`);
   }
 };
+const DEMO_START = { lat: 51.4985, lon: -0.1015, label: 'Demo town station' };
+const DEMO_END = { lat: 51.5045, lon: -0.0925, label: 'Demo town park' };
 $('demo-town').onclick = async () => {
   const { syntheticTown } = await import('./src/demoTown.js');
-  state.start = { lat: 51.4985, lon: -0.1015 };
+  state.start = DEMO_START;
+  state.end = state.tripMode === 'loop' ? null : DEMO_END;
+  state.choice = 'shortest';
   state.areaLabel = 'Demo town';
+  $('where').value = DEMO_START.label;
+  if (state.tripMode === 'p2p') $('where-end').value = DEMO_END.label;
   await prepareAndGenerate(syntheticTown());
 };
 
+/** Start-to-end trip (or a loop when there is no end): download the area that covers it. */
+async function loadTrip({ start, end }) {
+  if (!end) return loadArea(start);
+  const area = areaForTrip(start, end);
+  if (area.distanceM > MAX_TRIP_M) {
+    mapBusy();
+    return mapError(`Those places are ${fmtKm(area.distanceM)} apart in a straight line. Pick a start and finish within ${MAX_TRIP_M / 1000} km of each other.`);
+  }
+  if (area.distanceM < 50) {
+    mapBusy();
+    return mapError('The start and finish are the same place. Leave the finish empty for a loop.');
+  }
+  state.start = start;
+  state.end = end;
+  state.choice = 'shortest';
+  state.areaLabel = `${start.label ?? 'Start'} → ${end.label ?? 'Finish'}`;
+  mapBusy('Downloading streets and places from OpenStreetMap…');
+  try {
+    const { data } = await fetchArea(area.lat, area.lon, area.radiusM, { cache: store, minRadiusM: area.minRadiusM });
+    await store.set('last-trip', { start, end });
+    await store.del('last-area');
+    await prepareAndGenerate(data);
+  } catch (e) {
+    mapBusy();
+    showError(e, "Couldn't download map data. Check your connection and try again.");
+  }
+}
+
+/** Shortest route plus suggested longer distances. */
+async function planTrip() {
+  mapBusy('Finding the shortest route…');
+  try {
+    const { route, suggestions } = await worker.shortest(state.start, state.end);
+    state.shortest = route;
+    state.suggestions = suggestions;
+    if (state.choice !== 'shortest' && !suggestions.some((x) => x.lengthM === state.choice)) state.choice = 'shortest';
+    if (state.choice === 'shortest') {
+      state.route = route;
+      state.selected = null;
+      mapBusy();
+      mapError();
+      renderEditor();
+    } else {
+      await chooseTrip(state.choice);
+    }
+  } catch (e) {
+    mapBusy();
+    mapError(e.message);
+  }
+}
+
+async function chooseTrip(choice, seed) {
+  state.choice = choice;
+  if (choice === 'shortest') {
+    state.route = state.shortest;
+    state.selected = null;
+    return renderEditor();
+  }
+  mapBusy(`Planning a ${fmtKm(choice)} route past landmarks…`);
+  try {
+    const include = ['cafe', 'park'].filter((c) => state.prefs.has(c));
+    state.route = await worker.via(state.start, state.end, { targetM: choice, include, seed: seed ?? (Math.random() * 2 ** 32) >>> 0 });
+    state.selected = null;
+    mapBusy();
+    mapError();
+    renderEditor();
+  } catch (e) {
+    mapBusy();
+    mapError(e.message);
+  }
+}
+
+function renderChoices() {
+  const box = $('trip-choices');
+  box.innerHTML = '';
+  if (!state.end) {
+    // Circuit: pick a length; each is a loop past landmarks back to the start.
+    const loops = [[15, 'Short'], [30, 'Medium'], [45, 'Long']].map(([min, title]) => ({ v: min, title: `${title} circuit`, sub: `about ${fmtKm((min / 60) * WALK_SPEED_KMH * 1000)} · ${min} min` }));
+    for (const o of loops) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `choice${state.minutes === o.v ? ' on' : ''}`;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(state.minutes === o.v));
+      b.innerHTML = '<span></span><small></small>';
+      b.querySelector('span').textContent = o.title;
+      b.querySelector('small').textContent = o.sub;
+      b.onclick = () => {
+        if (state.minutes === o.v) return;
+        state.minutes = o.v;
+        $('minutes').querySelectorAll('button').forEach((x) => x.classList.toggle('on', Number(x.dataset.v) === o.v));
+        reloadForLength();
+      };
+      box.appendChild(b);
+    }
+    return;
+  }
+  if (!state.shortest) return;
+  const opts = [{ v: 'shortest', title: 'Shortest', sub: `${fmtKm(state.shortest.lengthM)} · ${state.shortest.estMinutes} min` }, ...state.suggestions.map((x) => ({ v: x.lengthM, title: x.label, sub: `about ${fmtKm(x.lengthM)} · ${x.minutes} min` }))];
+  for (const o of opts) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `choice${state.choice === o.v ? ' on' : ''}`;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(state.choice === o.v));
+    b.innerHTML = '<span></span><small></small>';
+    b.querySelector('span').textContent = o.title;
+    b.querySelector('small').textContent = o.sub;
+    b.onclick = () => state.choice !== o.v && chooseTrip(o.v);
+    box.appendChild(b);
+  }
+}
+
 async function loadArea(loc) {
-  state.start = { lat: loc.lat, lon: loc.lon };
+  state.start = { lat: loc.lat, lon: loc.lon, label: loc.label };
+  state.end = null;
+  state.shortest = null;
   state.areaLabel = loc.label ?? null;
   const targetM = (state.minutes / 60) * WALK_SPEED_KMH * 1000;
   mapBusy('Downloading streets and places from OpenStreetMap…');
   try {
     const { data } = await fetchArea(loc.lat, loc.lon, radiusForWalk(targetM), { cache: store });
     await store.set('last-area', { lat: loc.lat, lon: loc.lon, label: state.areaLabel, minutes: state.minutes });
+    await store.del('last-trip');
     await prepareAndGenerate(data);
   } catch (e) {
     mapBusy();
@@ -153,7 +306,8 @@ async function prepareAndGenerate(osm) {
     mapBusy();
     return mapError('Too few walkable streets here. Try somewhere more central.');
   }
-  await generate();
+  if (state.end) await planTrip();
+  else await generate();
 }
 
 async function generate(seed) {
@@ -177,14 +331,22 @@ function renderEditor() {
   $('edit-map').hidden = false;
   $('route-panel').hidden = false;
   state.editView = drawMap($('edit-map'), state.mapData, r, 'study', { selected: state.selected });
-  $('route-summary').textContent = `${fmtKm(r.lengthM)} loop · about ${r.estMinutes} min · ${r.turns.length} turns`;
+  const p2p = r.mode === 'p2p';
+  renderChoices();
+  $('loop-controls').hidden = p2p;
+  setTripMode(p2p ? 'p2p' : 'loop');
+  $('regen').hidden = p2p && state.choice === 'shortest';
+  const stopsText = r.stops.length ? ` · ${r.stops.length} stop${r.stops.length > 1 ? 's' : ''}` : '';
+  $('route-summary').textContent = p2p
+    ? `${fmtKm(r.lengthM)} to the finish · about ${r.estMinutes} min · ${r.turns.length} turns${stopsText}`
+    : `${fmtKm(r.lengthM)} circuit · about ${r.estMinutes} min · ${r.turns.length} turns${stopsText}`;
   const list = $('stops-list');
   list.innerHTML = '';
   r.stops.forEach((s, i) => {
     const el = document.createElement('div');
     el.className = `card stop${state.selected === i ? ' sel' : ''}`;
     el.innerHTML = `<div class="n">${s.order}</div><div class="t"><b></b><span class="muted"></span></div>
-      <button data-a="swap">Swap</button>${r.stops.length > 1 ? '<button data-a="remove" aria-label="Remove stop">✕</button>' : ''}`;
+      <button data-a="swap">Swap</button>${r.stops.length > 1 || p2p ? '<button data-a="remove" aria-label="Remove stop">✕</button>' : ''}`;
     el.querySelector('b').textContent = stopLabel(s);
     el.querySelector('.muted').textContent = `${fmtKm(s.crowHomeM)} from start`;
     el.onclick = (e) => {
@@ -243,7 +405,7 @@ $('edit-map').addEventListener('click', async (e) => {
     mapError(err.message);
   }
 });
-$('regen').onclick = () => generate();
+$('regen').onclick = () => (state.end ? chooseTrip(state.choice) : generate());
 window.addEventListener('resize', () => state.route && $('s-map').classList.contains('on') && renderEditor());
 
 async function saveWalk() {
@@ -270,7 +432,36 @@ function showNotice(practise) {
   afterNotice = practise ? startStudy : startWalk;
   show('s-notice');
 }
-$('start-walk').onclick = async () => { await saveWalk(); showNotice(false); };
+$('start-walk').onclick = () => showLearn();
+
+// ======================= Study the map, ask for more landmarks =======================
+function drawLearn() {
+  drawMap($('learn-map'), state.mapData, state.route, 'study');
+  const n = state.route.turns.filter((t) => t.landmark).length + (state.route.extraLandmarks?.length ?? 0);
+  const k = state.route.stops.length;
+  const parts = [k && `${k} stop${k > 1 ? 's' : ''}`, n && `${n} landmark${n > 1 ? 's' : ''} marked ★`].filter(Boolean);
+  $('learn-info').textContent = `North is up. ${parts.length ? `${parts.join(' and ')} to help you.` : 'Tap "Show more landmarks" for things to look out for.'} Take your time, then set off without the map.`;
+}
+function showLearn() {
+  show('s-learn');
+  $('more-landmarks').disabled = false;
+  $('more-landmarks').textContent = 'Show more landmarks';
+  requestAnimationFrame(drawLearn);
+}
+$('more-landmarks').onclick = async () => {
+  const r = state.route;
+  const have = r.extraLandmarks ?? [];
+  const more = await worker.moreLandmarks(r, { count: 3, exclude: have.map((l) => l.id) });
+  if (!more.length) {
+    $('more-landmarks').disabled = true;
+    $('more-landmarks').textContent = 'No more landmarks near this route';
+    return;
+  }
+  state.route = { ...r, extraLandmarks: [...have, ...more] };
+  drawLearn();
+};
+$('learn-back').onclick = () => { show('s-map'); renderEditor(); };
+$('set-off').onclick = async () => { await saveWalk(); showNotice(false); };
 $('practise').onclick = async () => { await saveWalk(); showNotice(true); };
 $('ack').onclick = () => afterNotice();
 $('gps-toggle').addEventListener('change', () => {
@@ -311,7 +502,8 @@ function onFix(w, f) {
     $('nudge-box').hidden = true;
   }
   if (lostOpen) drawLostMap(w);
-  const target = w.leg < w.route.stops.length ? w.route.stops[w.leg] : w.leg > 0 && w.track.length > 5 ? w.route.start : null;
+  const finalTarget = w.route.mode === 'p2p' ? w.route.end : w.leg > 0 && w.track.length > 5 ? w.route.start : null;
+  const target = w.leg < w.route.stops.length ? w.route.stops[w.leg] : finalTarget;
   if (!target) return;
   w.nearCount = isAtStop(f, target) ? w.nearCount + 1 : 0;
   if (w.nearCount >= 2) arrive(true); // two fixes in a row inside the arrival radius
@@ -321,9 +513,10 @@ function showWalkLeg() {
   const r = w.route;
   const back = w.leg >= r.stops.length;
   $('walk-progress').textContent = back ? 'Last leg' : `Stop ${w.leg + 1} of ${r.stops.length}`;
-  $('walk-target').textContent = back ? 'Back to the start' : stopLabel(r.stops[w.leg]);
-  $('walk-sub').textContent = back ? 'Finish the loop.' : 'Follow the route from memory.';
-  $('arrived').textContent = back ? "I'm back at the start" : "I've arrived";
+  const p2p = r.mode === 'p2p';
+  $('walk-target').textContent = back ? (p2p ? `The finish${state.end?.label ? ` · ${state.end.label}` : ''}` : 'Back to the start') : stopLabel(r.stops[w.leg]);
+  $('walk-sub').textContent = back ? (p2p ? 'Follow the route from memory.' : 'Finish the loop.') : 'Follow the route from memory.';
+  $('arrived').textContent = back ? (p2p ? "I've reached the finish" : "I'm back at the start") : "I've arrived";
   $('hint-box').hidden = true;
   w.hintLevel = 0;
   $('hint').textContent = 'Hint';
@@ -456,15 +649,21 @@ function showPractiseLeg() {
   const r = s.route;
   const back = s.leg >= r.stops.length;
   $('pwalk-progress').textContent = back ? 'Last leg' : `Stop ${s.leg + 1} of ${r.stops.length}`;
-  $('pwalk-target').textContent = back ? 'Back to the start' : stopLabel(r.stops[s.leg]);
-  $('pwalk-sub').textContent = back ? 'Take the shortest way you can, not necessarily the route.' : 'Walk the route from memory.';
-  $('parrived').textContent = back ? "I'm back at the start" : "I've arrived";
+  const p2p = r.mode === 'p2p';
+  $('pwalk-target').textContent = back ? (p2p ? 'The finish' : 'Back to the start') : stopLabel(r.stops[s.leg]);
+  $('pwalk-sub').textContent = back ? (p2p ? 'Walk the route from memory.' : 'Take the shortest way you can, not necessarily the route.') : 'Walk the route from memory.';
+  $('parrived').textContent = back ? (p2p ? "I've reached the finish" : "I'm back at the start") : "I've arrived";
   $('ppeek-count').textContent = s.peeks.length ? `Peeks used: ${s.peeks.length}` : '';
   show('s-pwalk');
 }
 $('parrived').onclick = () => {
   const s = state.practise;
   if (s.leg >= s.route.stops.length) {
+    // Start-to-end walks: at the finish, point back to the start before placing the stops.
+    if (s.route.mode === 'p2p' && !s.pointedFromFinish) {
+      s.pointedFromFinish = true;
+      return startPointing();
+    }
     s.finishedAt = Date.now();
     return startPlacement();
   }
@@ -516,6 +715,11 @@ function startPointing() {
 }
 $('point-done').onclick = () => {
   const s = state.practise;
+  if (s.leg >= s.route.stops.length) {
+    s.pointing.push({ stopIndex: -1, guessDeg: Math.round(dialDeg) });
+    s.finishedAt = Date.now();
+    return startPlacement();
+  }
   s.pointing.push({ stopIndex: s.leg, guessDeg: Math.round(dialDeg) });
   s.leg++;
   showPractiseLeg();
@@ -562,6 +766,8 @@ async function showReview() {
     const p = sc.pointingErrors.find((x) => x.stopIndex === i);
     return `Stop ${i + 1}: placed ${sc.placementErrorsM[i] ?? '–'} m off${p ? `, pointed ${p.errorDeg}° off` : ''}. Shortest way home from there: ${fmtKm(st.shortestHomeM)}.`;
   });
+  const fromFinish = sc.pointingErrors.find((x) => x.stopIndex === -1);
+  if (fromFinish) lines.push(`From the finish: pointed ${fromFinish.errorDeg}° off the direction of the start.`);
   lines.push(`Peeks: ${sc.peeks}${sc.lostUsed ? ' · used "I\'m lost"' : ''}${sc.durationMin != null ? ` · ${sc.durationMin} min` : ''}`);
   $('review-details').innerHTML = '';
   for (const l of lines) {
@@ -593,6 +799,9 @@ async function listSaved() {
       state.route = w.route;
       state.mapData = w.mapData;
       state.start = { lat: w.route.start.lat, lon: w.route.start.lon };
+      state.end = w.route.mode === 'p2p' ? { ...w.route.end } : null;
+      state.shortest = null;
+      state.choice = w.route.choice === 'distance' ? w.route.targetM : 'shortest';
       state.areaLabel = w.label;
       state.walkId = k;
       renderEditor();
@@ -619,8 +828,18 @@ async function listSaved() {
     history.replaceState(null, '', location.pathname);
     return $('where-form').requestSubmit();
   }
+  // Reopen the last trip, or the last loop area.
+  const trip = await store.get('last-trip').catch(() => null);
+  if (trip?.start && trip?.end) {
+    $('where').value = trip.start.label ?? `${trip.start.lat.toFixed(5)}, ${trip.start.lon.toFixed(5)}`;
+    $('where-end').value = trip.end.label ?? `${trip.end.lat.toFixed(5)}, ${trip.end.lon.toFixed(5)}`;
+    if (trip.start.label === MY_LOCATION) state.hereLoc = trip.start;
+    return loadTrip(trip);
+  }
   const last = await store.get('last-area').catch(() => null);
   if (last) {
+    setTripMode('loop');
+    $('where').value = last.label ?? `${last.lat.toFixed(5)}, ${last.lon.toFixed(5)}`;
     state.minutes = last.minutes ?? 30;
     $('minutes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === state.minutes));
     loadArea(last);

@@ -44,19 +44,28 @@ function serve() {
 
     await page.click('#demo-town');
     await page.waitForSelector('#route-panel:not([hidden])');
+    // Pick the "Scenic" suggestion so the route goes past landmarks.
+    await page.click('#trip-choices .choice:nth-child(3)');
+    await page.waitForFunction(() => document.querySelector('#trip-choices .choice:nth-child(3)')?.classList.contains('on') && document.getElementById('map-busy').hidden);
     await page.waitForTimeout(400);
     await shot('1-route');
 
     await page.click('#start-walk');
+    await page.waitForSelector('#s-learn.on');
+    await page.click('#more-landmarks');
+    await page.waitForTimeout(400);
+    await shot('2-study');
+
+    await page.click('#set-off');
     await page.uncheck('#gps-toggle');
     await page.click('#ack');
     await page.click('#hint');
     await page.click('#hint');
-    await shot('2-walk-hint');
+    await shot('3-walk-hint');
 
     await page.click('#peek');
     await page.waitForTimeout(400);
-    await shot('3-map-check');
+    await shot('4-map-check');
     await page.waitForTimeout(5200);
 
     // Walk the route with a detour so the results map shows on-route and off-route sections.
@@ -82,13 +91,13 @@ function serve() {
     for (let i = 0; i < 8 && (await page.isVisible('#s-walk')); i++) await page.click('#arrived');
     await page.waitForSelector('#s-result.on');
     await page.waitForTimeout(400);
-    await shot('4-results');
+    await shot('5-results');
 
     await page.click('#result-practise');
     await page.click('#ack');
     await page.waitForSelector('#s-study.on');
     await page.waitForTimeout(400);
-    await shot('5-practise-study');
+    await shot('6-practise-study');
     await ctx.close();
     console.log(`${d.name}: done`);
   }

@@ -18,6 +18,7 @@ const COLORS = {
   start: '#1a202c',
   stop: '#d9480f',
   landmark: '#6b46c1',
+  finish: '#2f855a',
   text: '#2d3748',
   guess: '#c53030',
 };
@@ -78,7 +79,7 @@ function mergeNamedChains(edges) {
 
 /** Fit a view to the route (or given bounds) inside a canvas. Returns projection helpers. */
 export function makeView(canvas, route, { padding = 36, extraPoints = [] } = {}) {
-  const pts = route.coords.concat(route.stops.map((s) => [s.lat, s.lon]), extraPoints);
+  const pts = route.coords.concat(route.stops.map((s) => [s.lat, s.lon]), route.end ? [[route.end.lat, route.end.lon]] : [], (route.extraLandmarks ?? []).map((l) => [l.lat, l.lon]), extraPoints);
   let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
   for (const [la, lo] of pts) {
     minLat = Math.min(minLat, la); maxLat = Math.max(maxLat, la);
@@ -290,10 +291,14 @@ export function drawMap(canvas, mapData, route, mode = 'study', extra = {}) {
     ctx.globalAlpha = 1;
     // direction chevrons
     drawChevrons(ctx, view, route.coords);
-    for (const t of route.turns) {
-      if (!t.landmark) continue;
-      const [x, y] = view.toScreen(t.landmark.lat, t.landmark.lon);
+    const lms = [...route.turns.filter((t) => t.landmark).map((t) => t.landmark), ...(route.extraLandmarks ?? []), ...(extra.landmarks ?? [])];
+    for (const lm of lms) {
+      const [x, y] = view.toScreen(lm.lat, lm.lon);
       marker(ctx, x, y, COLORS.landmark, '★', 7);
+    }
+    if (labels && extra.landmarkLabels !== false) {
+      const avoid = [route.start, ...(route.mode === 'p2p' && route.end ? [route.end] : []), ...route.stops].map((p) => view.toScreen(p.lat, p.lon));
+      drawLandmarkLabels(ctx, view, lms, avoid);
     }
   }
   if (extra.track?.length > 1) {
@@ -308,6 +313,10 @@ export function drawMap(canvas, mapData, route, mode = 'study', extra = {}) {
   }
   const [sx, sy] = view.toScreen(route.start.lat, route.start.lon);
   marker(ctx, sx, sy, COLORS.start, 'S', 12);
+  if (route.mode === 'p2p' && route.end) {
+    const [ex, ey] = view.toScreen(route.end.lat, route.end.lon);
+    marker(ctx, ex, ey, COLORS.finish, 'F', 12);
+  }
   if (mode !== 'blank') {
     for (const s of route.stops) {
       const [x, y] = view.toScreen(s.lat, s.lon);
@@ -393,4 +402,37 @@ function drawHere(ctx, view, { lat, lon, acc }) {
   ctx.strokeText('You are here', x, y - 12);
   ctx.fillStyle = '#2c5282';
   ctx.fillText('You are here', x, y - 12);
+}
+
+const LANDMARK_WORD = { cafe: 'café', park: 'park', food: 'pub/restaurant', shop: 'shop', station: 'station', landmark: 'landmark' };
+
+/** Small purple labels next to landmark stars; skips labels that would overlap. */
+function drawLandmarkLabels(ctx, view, lms, avoid = []) {
+  ctx.font = '600 10.5px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  // Keep clear of stop, start and finish markers.
+  const boxes = avoid.map(([x, y]) => [x - 13, y - 13, x + 13, y + 13]);
+  const hits = (box) => boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
+  for (const lm of lms) {
+    const text = lm.name ?? LANDMARK_WORD[lm.category] ?? 'landmark';
+    const [x, y] = view.toScreen(lm.lat, lm.lon);
+    const w = ctx.measureText(text).width;
+    // Try right, then left, then above, then below; skip if nothing fits.
+    const options = [
+      [x + 11, y, 'left', [x + 10, y - 7, x + 14 + w, y + 7]],
+      [x - 11, y, 'right', [x - 14 - w, y - 7, x - 10, y + 7]],
+      [x, y - 15, 'center', [x - w / 2 - 2, y - 22, x + w / 2 + 2, y - 8]],
+      [x, y + 15, 'center', [x - w / 2 - 2, y + 8, x + w / 2 + 2, y + 22]],
+    ];
+    const pick = options.find(([, , , b]) => b[0] >= 2 && b[2] <= view.w - 2 && b[1] >= 2 && b[3] <= view.h - 22 && !hits(b));
+    if (!pick) continue;
+    const [tx, ty, align, box] = pick;
+    boxes.push(box);
+    ctx.textAlign = align;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.strokeText(text, tx, ty);
+    ctx.fillStyle = '#553c9a';
+    ctx.fillText(text, tx, ty);
+  }
 }
