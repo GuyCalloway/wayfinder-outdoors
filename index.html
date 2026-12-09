@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b6cb0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="description" content="Walk real streets from memory. Wayfinder builds a walking loop from OpenStreetMap, hides the map, and scores how well you find your way.">
+<title>Wayfinder Outdoors</title>
+<style>
+  :root { --ink:#1f2933; --muted:#616e7c; --line:#d9e2ec; --accent:#2b6cb0; --bg:#fbfaf7; }
+  * { box-sizing: border-box; } [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:16px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width:560px; margin:0 auto; min-height:100%; display:flex; flex-direction:column; padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); gap:10px; }
+  h1 { font-size:1.25rem; margin:2px 0; } h2 { font-size:1.1rem; margin:4px 0; }
+  .screen { display:none; flex-direction:column; gap:10px; flex:1; } .screen.on { display:flex; }
+  input[type=text] { flex:1; min-width:0; padding:11px; font-size:16px; border:1px solid var(--line); border-radius:10px; }
+  button { font:inherit; padding:11px 13px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  button.danger { background:#fff5f5; border-color:#feb2b2; color:#9b2c2c; }
+  button.link { border:0; background:none; color:var(--accent); padding:6px; text-decoration:underline; }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row > button.grow { flex:1; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; flex:1; }
+  .seg button { border:0; border-radius:0; flex:1; padding:8px 4px; font-size:.9rem; }
+  .seg button.on { background:var(--accent); color:#fff; }
+  .chip { border-radius:999px; padding:7px 11px; font-size:.85rem; }
+  .chip.on { background:#ebf4ff; border-color:var(--accent); color:var(--accent); }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .stop { display:flex; gap:10px; align-items:center; padding:8px 10px; }
+  .stop.sel { border-color:#d9480f; box-shadow:0 0 0 2px #fed7c3; }
+  .stop .n { width:26px; height:26px; border-radius:50%; background:#d9480f; color:#fff; display:grid; place-items:center; font-weight:700; flex:none; font-size:.85rem; }
+  .stop .t { flex:1; min-width:0; } .stop .t b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .stop button { padding:5px 9px; font-size:.8rem; }
+  canvas.map { width:100%; height:min(56vh, 520px); border-radius:12px; border:1px solid var(--line); background:#f4f1ea; touch-action:none; display:block; }
+  canvas.map.tall { height:auto; flex:1; min-height:380px; }
+  .empty-map { height:min(56vh, 520px); border-radius:12px; border:1px dashed var(--line); display:grid; place-items:center; text-align:center; padding:20px; color:var(--muted); }
+  .big { font-size:1.35rem; font-weight:700; }
+  .notice { background:#fffaf0; border:1px solid #fbd38d; border-radius:12px; padding:12px; }
+  .nudge { background:#fff5f5; border:1px solid #feb2b2; color:#822727; border-radius:12px; padding:12px; }
+  .hint { background:#ebf8ff; border:1px solid #90cdf4; border-radius:12px; padding:12px; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); z-index:5; }
+  .overlay.on { display:flex; } .overlay .panel { background:#fff; border-radius:14px; padding:10px; width:min(560px,100%); height:min(680px,92vh); display:flex; flex-direction:column; gap:8px; }
+  .err { color:#9b2c2c; margin:0; } .err:empty { display:none; }
+  .err-detail { margin:0; padding:10px; background:#1a202c; color:#e2e8f0; border-radius:8px; font:12px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-word; max-height:40vh; overflow:auto; }
+  .scores { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .scores div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px; } .scores b { font-size:1.35rem; display:block; }
+  .attr { font-size:.75rem; color:var(--muted); } .attr a { color:inherit; }
+  details summary { cursor:pointer; color:var(--muted); font-size:.9rem; }
+  label.toggle { display:flex; gap:10px; align-items:flex-start; }
+  label.toggle input { width:20px; height:20px; margin-top:2px; }
+  .legend { display:flex; gap:12px; font-size:.8rem; color:var(--muted); flex-wrap:wrap; }
+  .legend i { display:inline-block; width:14px; height:4px; border-radius:2px; vertical-align:middle; margin-right:4px; }
+</style>
+</head>
+<body>
+<main>
+  <!-- ===== Map + editable route (default home) ===== -->
+  <section class="screen on" id="s-map">
+    <div class="row" style="justify-content:space-between"><h1>Wayfinder Outdoors</h1></div>
+    <form class="row" id="where-form" style="flex-wrap:nowrap">
+      <input type="text" id="where" placeholder="Paste a map link, coordinates or a place" autocomplete="off" enterkeyhint="go">
+      <button type="submit" class="primary">Go</button>
+      <button type="button" id="here" title="Use my location" aria-label="Use my location">📍</button>
+    </form>
+    <p class="notice" id="service-notice" hidden></p>
+    <p class="err" id="map-err"></p>
+    <pre class="err-detail" id="map-err-detail" hidden></pre>
+    <div class="empty-map" id="map-empty">
+      <div>
+        <p><b>Start with a map.</b> Paste an OpenStreetMap or Google Maps link, type a place, or use your location. You'll get a walking route you can change before you go.</p>
+        <button id="demo-town">Try the demo town (works offline)</button>
+        <div id="saved" style="margin-top:12px"></div>
+      </div>
+    </div>
+    <p class="muted" id="map-busy" hidden></p>
+    <canvas class="map" id="edit-map" hidden></canvas>
+    <div id="route-panel" hidden style="display:flex;flex-direction:column;gap:10px">
+      <div class="row" style="justify-content:space-between"><b id="route-summary"></b></div>
+      <p class="muted" style="margin:0">Tap the map to add a stop there. Tap a stop to select it.</p>
+      <div id="stops-list" style="display:flex;flex-direction:column;gap:6px"></div>
+      <div class="row">
+        <div class="seg" id="minutes"><button data-v="15">15 min</button><button data-v="30" class="on">30 min</button><button data-v="45">45 min</button></div>
+        <div class="seg" id="difficulty"><button data-v="easy">Easy</button><button data-v="medium" class="on">Medium</button><button data-v="hard">Hard</button></div>
+      </div>
+      <details><summary>Route options</summary>
+        <div class="row" id="prefs" style="margin-top:8px">
+          <button class="chip" data-v="cafe">Include a café</button>
+          <button class="chip" data-v="park">Include a park</button>
+          <button class="chip" data-v="stepFree">Step-free</button>
+          <button class="chip on" data-v="avoidBusy">Avoid busy roads</button>
+        </div>
+      </details>
+      <div class="row"><button class="grow" id="regen">New route</button><button class="grow primary" id="start-walk">Walk it from memory</button></div>
+      <button class="link" id="practise">Practise mode: Sharpen your navigation skills. Memorise the map against the clock, point the way home from each stop, then rebuild your route on a blank map.</button>
+    </div>
+    <p class="attr">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Search by Nominatim. <button class="link attr" id="about-open">About, licences &amp; privacy</button></p>
+  </section>
+
+  <!-- ===== Before you go ===== -->
+  <section class="screen" id="s-notice">
+    <h2 id="notice-title">Before you go</h2>
+    <div class="notice" id="notice-text"></div>
+    <div class="notice" id="notice-long" hidden>This is a longer walk. Tell someone where you're going.</div>
+    <label class="toggle card" id="gps-toggle-wrap"><input type="checkbox" id="gps-toggle" checked>
+      <span><b>Record my path with GPS</b><br><span class="muted" id="gps-note">So you can see the route you actually took. Stays on this device. Keep Wayfinder open: tracking pauses if the phone locks.</span></span></label>
+    <label class="toggle card" id="nudge-toggle-wrap"><input type="checkbox" id="nudge-toggle" checked>
+      <span><b>Tell me if I go off the route</b><br><span class="muted">A gentle note if GPS sees you more than 40 m from the route. It won't say which way to go.</span></span></label>
+    <label class="toggle card" id="here-toggle-wrap"><input type="checkbox" id="here-toggle" checked>
+      <span><b>Show where I am on the "I'm lost" map</b><br><span class="muted">A "you are here" dot from GPS. Turn off for a harder walk.</span></span></label>
+    <p class="muted">The map is hidden while you walk. <b>Hint</b> and <b>Quick map check</b> are there if you need them, and <b>I'm lost</b> always shows the full map.</p>
+    <button class="primary" id="ack">Start walking</button>
+    <button id="notice-back">Back to the map</button>
+  </section>
+
+  <!-- ===== Walk (default) ===== -->
+  <section class="screen" id="s-walk">
+    <p class="muted" id="walk-progress"></p>
+    <div class="card"><div class="muted">Next</div><div class="big" id="walk-target"></div><div class="muted" id="walk-sub"></div></div>
+    <div class="nudge" id="nudge-box" hidden role="status" aria-live="polite"></div>
+    <div class="hint" id="hint-box" hidden></div>
+    <p class="muted" id="gps-status"></p>
+    <div style="flex:1"></div>
+    <button class="primary" id="arrived">I've arrived</button>
+    <div class="row"><button class="grow" id="hint">Hint</button><button class="grow" id="peek">Quick map check</button></div>
+    <div class="row"><button class="grow danger" id="lost">I'm lost</button><button class="grow" id="end-walk">End walk</button></div>
+    <p class="muted" id="help-count"></p>
+  </section>
+
+  <!-- ===== Results (default) ===== -->
+  <section class="screen" id="s-result">
+    <h2>How you did</h2>
+    <div class="scores" id="result-scores"></div>
+    <canvas class="map" id="result-map"></canvas>
+    <div class="legend" id="result-legend"><span><i style="background:#2b6cb0"></i>Planned route</span><span><i style="background:#2f855a"></i>Your path, on route</span><span><i style="background:#e53e3e"></i>Your path, off route</span></div>
+    <div id="result-details" class="muted"></div>
+    <div class="row"><button class="grow" id="result-again">Walk it again</button><button class="grow primary" id="result-new">New route</button></div>
+    <button class="link" id="result-practise">Try this route in Practise mode</button>
+  </section>
+
+  <!-- ===== Practise mode: study ===== -->
+  <section class="screen" id="s-study">
+    <div class="row" style="justify-content:space-between"><h2>Practise · Study the route</h2><span class="big" id="study-timer"></span></div>
+    <canvas class="map tall" id="study-map"></canvas>
+    <p class="muted">North is up. Notice the turns and the ★ landmarks at them.</p>
+    <button class="primary" id="ready">I've memorised it – hide the map</button>
+  </section>
+
+  <!-- ===== Practise mode: walk ===== -->
+  <section class="screen" id="s-pwalk">
+    <p class="muted" id="pwalk-progress"></p>
+    <div class="card"><div class="muted">Next</div><div class="big" id="pwalk-target"></div><div class="muted" id="pwalk-sub"></div></div>
+    <div style="flex:1"></div>
+    <button class="primary" id="parrived">I've arrived</button>
+    <div class="row"><button class="grow" id="ppeek">Peek (5 s)</button><button class="grow danger" id="plost">I'm lost</button></div>
+    <p class="muted" id="ppeek-count"></p>
+  </section>
+
+  <!-- ===== Practise mode: point home ===== -->
+  <section class="screen" id="s-point">
+    <h2>Point to the start</h2>
+    <p class="muted">Imagine the north-up map. Drag the arrow toward where you started.</p>
+    <canvas id="dial" width="300" height="300" style="width:300px;height:300px;align-self:center;touch-action:none"></canvas>
+    <button class="primary" id="point-done">Lock in</button>
+  </section>
+
+  <!-- ===== Practise mode: place stops ===== -->
+  <section class="screen" id="s-place">
+    <h2 id="place-title">Place the stops</h2>
+    <p class="muted" id="place-hint"></p>
+    <canvas class="map tall" id="place-map"></canvas>
+    <div class="row"><button class="grow" id="place-undo">Undo</button><button class="grow primary" id="place-done" disabled>Show results</button></div>
+  </section>
+
+  <!-- ===== Practise mode: review ===== -->
+  <section class="screen" id="s-review">
+    <h2>Practise results</h2>
+    <div class="scores" id="scores" style="grid-template-columns:repeat(2,1fr)"></div>
+    <canvas class="map" id="review-map"></canvas>
+    <div id="review-details" class="muted"></div>
+    <button class="primary" id="again">Back to the map</button>
+  </section>
+</main>
+
+<div class="overlay" id="map-overlay"><div class="panel">
+  <div class="row" style="justify-content:space-between"><b id="overlay-title">Map</b><button id="overlay-close">Close</button></div>
+  <canvas class="map tall" id="overlay-map"></canvas>
+</div></div>
+
+<div class="overlay" id="about"><div class="panel" style="height:auto;max-height:92vh;overflow:auto">
+  <div class="row" style="justify-content:space-between"><b>About Wayfinder Outdoors</b><button id="about-close">Close</button></div>
+  <p class="muted" id="about-version"></p>
+  <p>Wayfinder builds walking loops from real map data so you can practise finding your way from memory.</p>
+  <h2>Map data</h2>
+  <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License (ODbL)</a>. Wayfinder isn't made or endorsed by OpenStreetMap or the OpenStreetMap Foundation.</p>
+  <p>Streets and places are downloaded from public <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noopener">Overpass API</a> servers. Place search uses <a href="https://nominatim.org/" target="_blank" rel="noopener">Nominatim</a>, with <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon by komoot</a> as a backup. Spot a mistake on the map? <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Help fix it on OpenStreetMap</a>.</p>
+  <h2>Privacy</h2>
+  <p>No account, no ads, no analytics. Your walks, scores and GPS path stay on this device. To get map data, Wayfinder sends the approximate area you want to walk in (and anything you type into search) to the map services above. Location is only used while you choose a start point or record a walk.</p>
+  <p><a href="privacy.html">Read the full privacy policy</a></p>
+  <h2>Safety</h2>
+  <p class="muted">Routes come from community map data and may be wrong. Obey traffic signals, stay aware of your surroundings, and don't walk while looking at your phone.</p>
+</div></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
