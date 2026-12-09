@@ -1,21 +1,30 @@
 // Optional GPS tracking for the walk, and analysis of the path the user actually took.
-// Foreground only: browsers stop location updates when the screen locks, so we hold a Screen Wake Lock.
+// In the browser, location stops when the screen locks, so we hold a Screen Wake Lock.
+// In the iOS/Android app, the native watcher keeps recording with the screen locked.
 
 import { haversine, makeProjection } from './geo.js';
+import { watchPosition as platformWatch } from './platform.js';
 
 export const MAX_ACCURACY_M = 50; // ignore worse fixes
 export const OFF_ROUTE_M = 40;
 
 /**
  * Start tracking. Callbacks: onFix({lat, lon, acc, t}), onStatus(text), onError(err).
- * Returns { stop() }.
+ * `watch` is injectable for tests. Returns { stop(), background }.
  */
-export function startTracking({ onFix, onStatus = () => {}, onError = () => {}, eco = false } = {}) {
-  if (!('geolocation' in navigator)) {
-    onError(new Error('Location is not available on this device.'));
-    return { stop() {} };
-  }
+export function startTracking({ onFix, onStatus = () => {}, onError = () => {}, eco = false, watch = platformWatch } = {}) {
   let wakeLock = null;
+  const watcher = watch({
+    eco,
+    onPosition: (fix) => {
+      if (fix.acc > MAX_ACCURACY_M) return onStatus(`Weak GPS signal (±${Math.round(fix.acc)} m).`);
+      onFix(fix);
+    },
+    onError,
+  });
+  if (watcher.background || typeof document === 'undefined') {
+    return { background: !!watcher.background, stop: () => watcher.stop() };
+  }
   const acquire = async () => {
     try {
       if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen');
@@ -29,18 +38,10 @@ export function startTracking({ onFix, onStatus = () => {}, onError = () => {}, 
   };
   document.addEventListener('visibilitychange', onVis);
   acquire();
-  const id = navigator.geolocation.watchPosition(
-    (p) => {
-      const fix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: p.timestamp };
-      if (fix.acc > MAX_ACCURACY_M) return onStatus(`Weak GPS signal (±${Math.round(fix.acc)} m).`);
-      onFix(fix);
-    },
-    (err) => onError(err),
-    { enableHighAccuracy: true, maximumAge: eco ? 15000 : 5000, timeout: 30000 },
-  );
   return {
+    background: false,
     stop() {
-      navigator.geolocation.clearWatch(id);
+      watcher.stop();
       document.removeEventListener('visibilitychange', onVis);
       wakeLock?.release?.().catch(() => {});
     },

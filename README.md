@@ -34,13 +34,27 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 ## Run it
 
 ```
-npm test                       # 34 tests, Node 20+
+npm test                       # 39 tests, Node 20+
 npx serve .                    # or any static server, then open the root page
 ```
 
 GPS and the service worker need HTTPS (localhost is fine). The home screen has a **Try the demo town** button that uses a synthetic town, so the whole flow works with no network. **Developer mode** is on automatically on `localhost`, or add `?debug=1` to the URL. It shows the full technical cause under any error (every server tried, its HTTP status and its error text) and exposes app state as `window.__wo`. Everyone else sees a short message for the kind of failure (bad request, area too big, server errors, busy, offline). The details are always logged to the console with a `[wayfinder]` prefix.
 
 To deploy, put the folder on any static host (GitHub Pages, Cloudflare Pages).
+
+## iPhone and Android apps
+
+The same files are wrapped with [Capacitor 9](https://capacitorjs.com/) in `ios/` and `android/`. There's still no bundler: `npm run build` copies the app into `www/` (git-ignored) and vendors `@capacitor/core` so `src/platform.js` can reach the native plugins.
+
+```
+npm ci                 # Node 24+
+npm run ios            # build, sync and open Xcode (needs a Mac with Xcode 27+)
+npm run android        # build, sync and open Android Studio
+npm run assets         # regenerate native icons and splash screens from assets/
+npm run screenshots    # regenerate store screenshots from the demo town
+```
+
+In the apps, walk recording uses a native location watcher that keeps going with the screen locked. `src/config.js` lists the OpenStreetMap services and reads `config.json` from the website on start, so servers can be switched or turned off without an app update. Store submission steps, the listing draft and screenshots are in [`store/`](store/release-checklist.md). The privacy policy is `privacy.html`.
 
 ## Choices I made (the plan left these open)
 

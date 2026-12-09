@@ -1,0 +1,23 @@
+{
+  "appId": "com.guycalloway.wayfinder",
+  "appName": "Wayfinder",
+  "webDir": "www",
+  "loggingBehavior": "debug",
+  "appendUserAgent": "WayfinderOutdoors/1.0.0 (+https://github.com/guycalloway/wayfinder-outdoors)",
+  "backgroundColor": "#fbfaf7",
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 800,
+      "launchAutoHide": true,
+      "backgroundColor": "#fbfaf7",
+      "showSpinner": false
+    }
+  }
+}

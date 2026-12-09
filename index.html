@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b6cb0">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="description" content="Walk real streets from memory. Wayfinder builds a walking loop from OpenStreetMap, hides the map, and scores how well you find your way.">
 <title>Wayfinder Outdoors</title>
 <style>
   :root { --ink:#1f2933; --muted:#616e7c; --line:#d9e2ec; --accent:#2b6cb0; --bg:#fbfaf7; }
   * { box-sizing: border-box; } [hidden] { display:none !important; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:16px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
-  main { max-width:560px; margin:0 auto; min-height:100%; display:flex; flex-direction:column; padding:12px 14px 20px; gap:10px; }
+  main { max-width:560px; margin:0 auto; min-height:100%; display:flex; flex-direction:column; padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); gap:10px; }
   h1 { font-size:1.25rem; margin:2px 0; } h2 { font-size:1.1rem; margin:4px 0; }
   .screen { display:none; flex-direction:column; gap:10px; flex:1; } .screen.on { display:flex; }
   input[type=text] { flex:1; min-width:0; padding:11px; font-size:16px; border:1px solid var(--line); border-radius:10px; }
@@ -40,7 +43,7 @@
   .notice { background:#fffaf0; border:1px solid #fbd38d; border-radius:12px; padding:12px; }
   .nudge { background:#fff5f5; border:1px solid #feb2b2; color:#822727; border-radius:12px; padding:12px; }
   .hint { background:#ebf8ff; border:1px solid #90cdf4; border-radius:12px; padding:12px; }
-  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:12px; z-index:5; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); z-index:5; }
   .overlay.on { display:flex; } .overlay .panel { background:#fff; border-radius:14px; padding:10px; width:min(560px,100%); height:min(680px,92vh); display:flex; flex-direction:column; gap:8px; }
   .err { color:#9b2c2c; margin:0; } .err:empty { display:none; }
   .err-detail { margin:0; padding:10px; background:#1a202c; color:#e2e8f0; border-radius:8px; font:12px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-word; max-height:40vh; overflow:auto; }
@@ -64,6 +67,7 @@
       <button type="submit" class="primary">Go</button>
       <button type="button" id="here" title="Use my location" aria-label="Use my location">📍</button>
     </form>
+    <p class="notice" id="service-notice" hidden></p>
     <p class="err" id="map-err"></p>
     <pre class="err-detail" id="map-err-detail" hidden></pre>
     <div class="empty-map" id="map-empty">
@@ -94,7 +98,7 @@
       <div class="row"><button class="grow" id="regen">New route</button><button class="grow primary" id="start-walk">Walk it from memory</button></div>
       <button class="link" id="practise">Practise mode: Sharpen your navigation skills. Memorise the map against the clock, point the way home from each stop, then rebuild your route on a blank map.</button>
     </div>
-    <p class="attr">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Search by Nominatim.</p>
+    <p class="attr">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Search by Nominatim. <button class="link attr" id="about-open">About, licences &amp; privacy</button></p>
   </section>
 
   <!-- ===== Before you go ===== -->
@@ -103,7 +107,7 @@
     <div class="notice" id="notice-text"></div>
     <div class="notice" id="notice-long" hidden>This is a longer walk. Tell someone where you're going.</div>
     <label class="toggle card" id="gps-toggle-wrap"><input type="checkbox" id="gps-toggle" checked>
-      <span><b>Record my path with GPS</b><br><span class="muted">So you can see the route you actually took. Stays on this device. Keep Wayfinder open: tracking pauses if the phone locks.</span></span></label>
+      <span><b>Record my path with GPS</b><br><span class="muted" id="gps-note">So you can see the route you actually took. Stays on this device. Keep Wayfinder open: tracking pauses if the phone locks.</span></span></label>
     <label class="toggle card" id="nudge-toggle-wrap"><input type="checkbox" id="nudge-toggle" checked>
       <span><b>Tell me if I go off the route</b><br><span class="muted">A gentle note if GPS sees you more than 40 m from the route. It won't say which way to go.</span></span></label>
     <label class="toggle card" id="here-toggle-wrap"><input type="checkbox" id="here-toggle" checked>
@@ -185,6 +189,20 @@
 <div class="overlay" id="map-overlay"><div class="panel">
   <div class="row" style="justify-content:space-between"><b id="overlay-title">Map</b><button id="overlay-close">Close</button></div>
   <canvas class="map tall" id="overlay-map"></canvas>
+</div></div>
+
+<div class="overlay" id="about"><div class="panel" style="height:auto;max-height:92vh;overflow:auto">
+  <div class="row" style="justify-content:space-between"><b>About Wayfinder Outdoors</b><button id="about-close">Close</button></div>
+  <p class="muted" id="about-version"></p>
+  <p>Wayfinder builds walking loops from real map data so you can practise finding your way from memory.</p>
+  <h2>Map data</h2>
+  <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License (ODbL)</a>. Wayfinder isn't made or endorsed by OpenStreetMap or the OpenStreetMap Foundation.</p>
+  <p>Streets and places are downloaded from public <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noopener">Overpass API</a> servers. Place search uses <a href="https://nominatim.org/" target="_blank" rel="noopener">Nominatim</a>, with <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon by komoot</a> as a backup. Spot a mistake on the map? <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Help fix it on OpenStreetMap</a>.</p>
+  <h2>Privacy</h2>
+  <p>No account, no ads, no analytics. Your walks, scores and GPS path stay on this device. To get map data, Wayfinder sends the approximate area you want to walk in (and anything you type into search) to the map services above. Location is only used while you choose a start point or record a walk.</p>
+  <p><a href="privacy.html">Read the full privacy policy</a></p>
+  <h2>Safety</h2>
+  <p class="muted">Routes come from community map data and may be wrong. Obey traffic signals, stay aware of your surroundings, and don't walk while looking at your phone.</p>
 </div></div>
 
 <script type="module" src="./app.js"></script>

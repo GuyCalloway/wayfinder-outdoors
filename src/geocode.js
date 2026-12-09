@@ -1,4 +1,5 @@
 import { overpassPost, MapDataError } from './overpass.js';
+import { getConfig } from './config.js';
 
 // Typed search via Nominatim, on submit only (no autocomplete), throttled to 1 request/second,
 // with Photon as a fallback. Results are OSM data.
@@ -15,17 +16,21 @@ async function throttle() {
 export async function geocode(query, { near, fetchImpl = globalThis.fetch, lang } = {}) {
   const key = `${query}|${near ? `${near.lat.toFixed(1)},${near.lon.toFixed(1)}` : ''}`;
   if (cache.has(key)) return cache.get(key);
+  const { nominatimUrl, photonUrl } = getConfig();
+  if (!nominatimUrl && !photonUrl) throw new Error('Search unavailable: place search is switched off for now');
   await throttle();
   let results = [];
   try {
-    const u = new URL('https://nominatim.openstreetmap.org/search');
+    if (!nominatimUrl) throw new Error('Nominatim off');
+    const u = new URL(nominatimUrl);
     u.search = new URLSearchParams({ q: query, format: 'jsonv2', limit: '5', ...(lang ? { 'accept-language': lang } : {}) });
     if (near) u.searchParams.set('viewbox', `${near.lon - 0.5},${near.lat + 0.5},${near.lon + 0.5},${near.lat - 0.5}`);
     const res = await fetchImpl(u);
     if (!res.ok) throw new Error(`Nominatim ${res.status}`);
     results = (await res.json()).map((r) => ({ lat: +r.lat, lon: +r.lon, label: r.display_name, source: 'nominatim' }));
-  } catch {
-    const u = new URL('https://photon.komoot.io/api/');
+  } catch (err) {
+    if (!photonUrl) throw err;
+    const u = new URL(photonUrl);
     u.search = new URLSearchParams({ q: query, limit: '5' });
     if (near) {
       u.searchParams.set('lat', near.lat);
@@ -49,9 +54,11 @@ export async function geocode(query, { near, fetchImpl = globalThis.fetch, lang 
  * Uses the main OSM API first (fast, reliable for single objects), then Overpass as a fallback.
  */
 export async function resolveOsmObject({ osmType, id }, { fetchImpl = globalThis.fetch, ...opts } = {}) {
+  const { osmApiUrl } = getConfig();
   try {
+    if (!osmApiUrl) throw new Error('OSM API off');
     const path = osmType === 'node' ? `node/${id}` : `${osmType}/${id}/full`;
-    const res = await fetchImpl(`https://api.openstreetmap.org/api/0.6/${path}.json`);
+    const res = await fetchImpl(`${osmApiUrl}/${path}.json`);
     if (res.ok) {
       const els = (await res.json()).elements ?? [];
       const self = els.find((e) => e.type === osmType && e.id === id);
