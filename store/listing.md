@@ -9,7 +9,7 @@ Drafts for App Store Connect and the Google Play Console. Character limits are i
 | App Store name | Wayfinder: Walk From Memory | 30 |
 | App Store subtitle | Real streets. No map. Your brain. | 30 |
 | Play title | Wayfinder: Walk From Memory | 30 |
-| Play short description | Walk a real loop from memory. Hints if you need them, a score when you're back. | 80 |
+| Play short description | Pick a start and finish, study the map, then walk it from memory. | 80 |
 | Home screen name | Wayfinder | |
 
 "Wayfinder" on its own is probably taken on both stores. Check availability in App Store Connect before you settle on the name. The home screen name can stay "Wayfinder" either way.
@@ -18,14 +18,16 @@ Drafts for App Store Connect and the Google Play Console. Character limits are i
 
 Put your phone in your pocket and find your own way.
 
-Wayfinder builds a walking loop on real streets near you, shows it to you, then hides the map. Walk it from memory, reach each stop, and get back to the start. When you're home you get a score and a map of the path you actually took, with every wrong turn in red.
+Tell Wayfinder where you're starting and where you're going. It plans a walk on real streets, lets you study the map with landmarks to look out for, then hides it. Walk it from memory. At the finish you get a score and a map of the path you actually took, with every wrong turn in red.
 
 HOW IT WORKS
-• Paste a map link, search for a place, or use where you are
-• Get a 15, 30 or 45 minute loop with 2 to 4 stops at cafés, parks and landmarks
-• Change it: tap the map to add a stop, swap or remove stops, pick easy, medium or hard
+• Enter a start and a finish: search for a place, paste a map link, or use where you are
+• Take the shortest route, or pick a longer one that goes past cafés, parks and landmarks
+• Change it: tap the map to add a stop, swap or remove stops
+• Study the map, and ask for more landmarks until you feel ready
 • Walk it without the map. Stuck? Ask for a hint, take a 5-second map check, or tap "I'm lost"
 • See how you did: a memory score, how much of your walk was on the route, and your path on the map
+• No finish in mind? Leave it empty for a 15, 30 or 45 minute loop
 
 PRACTISE MODE
 Study the route against the clock, point the way home from each stop, then rebuild your route on a blank map. A workout for your sense of direction.
@@ -79,6 +81,6 @@ Generated from the demo town by `npm run screenshots` (in `store/screenshots/`):
 | `../google-play/feature-graphic.png` | 1024 × 500 | Google Play feature graphic |
 | `../google-play/icon-512.png` | 512 × 512 | Google Play app icon |
 
-Suggested captions if you add text frames later: 1 "Get a walking loop anywhere", 2 "Walk it from memory", 3 "Stuck? Take a 5-second look", 4 "See every wrong turn", 5 "Train your sense of direction".
+Suggested captions if you add text frames later: 1 "Pick a start and a finish", 2 "Study the map and its landmarks", 3 "Walk it from memory", 4 "Stuck? Take a 5-second look", 5 "See every wrong turn", 6 "Train your sense of direction".
 
 The screenshots show the synthetic demo town. Screenshots of a real area taken on your phone will look better and avoid any "doesn't reflect the app" question from review.

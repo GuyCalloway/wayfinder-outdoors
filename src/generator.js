@@ -117,8 +117,8 @@ function waypointStop(graph, node) {
   return { id: `junction/${node.id}`, lat: node.lat, lon: node.lon, nodeId: node.id, name, category: 'junction', kind: 'junction', salience: 0.1, tags: {} };
 }
 
-function routeThrough(graph, startNode, stops, rng, { addVias = 0 } = {}) {
-  const points = [startNode, ...stops.map((s) => s.nodeId), startNode];
+function routeThrough(graph, startNode, stops, rng, { addVias = 0, endNode = startNode } = {}) {
+  const points = [startNode, ...stops.map((s) => s.nodeId), endNode];
   const penalty = new Map();
   const legs = [];
   for (let i = 0; i < points.length - 1; i++) {
@@ -246,13 +246,14 @@ export function generateLoop(prepared, start, options = {}) {
 export function rerouteStops(prepared, route, stops) {
   const { graph } = prepared;
   const startNode = graph.nodes.get(route.start.nodeId);
+  const endNode = graph.nodes.get((route.end ?? route.start).nodeId);
   const rng = mulberry32(route.seed);
-  const legs = routeThrough(graph, startNode.id, stops, rng);
+  const legs = routeThrough(graph, startNode.id, stops, rng, { endNode: endNode.id });
   if (!legs) throw new Error('Could not reach that stop.');
   const len = legs.reduce((s, l) => s + l.len, 0);
   const { nodes, edges } = assemble(graph, legs);
   const { turns, decisions } = findTurns(graph, nodes, edges);
-  return finishRoute(prepared, startNode, { stops, legs, len, nodes, edges, turns, decisions }, route);
+  return finishRoute(prepared, startNode, { stops, legs, len, nodes, edges, turns, decisions }, { ...route, mode: route.mode ?? 'loop' }, endNode);
 }
 
 /** Next-best alternatives for a stop: same category by default, near the current stop. */
@@ -269,7 +270,7 @@ export function stopAlternatives(prepared, route, index, { category, limit = 5 }
     .map(({ c }) => c);
 }
 
-function finishRoute(prepared, startNode, r, meta) {
+function finishRoute(prepared, startNode, r, meta, endNode = startNode) {
   const { graph, candidates } = prepared;
   const home = dijkstra(graph, startNode.id, { weight: 'len' });
   const stopIds = new Set(r.stops.map((s) => s.id));
@@ -304,14 +305,17 @@ function finishRoute(prepared, startNode, r, meta) {
   return {
     version: 1,
     seed: meta.seed,
-    mode: 'loop',
+    mode: meta.mode ?? 'loop',
+    choice: meta.choice ?? null,
     minutes: meta.minutes,
     difficulty: meta.difficulty,
     include: meta.include ?? [],
-    targetM: Math.round(meta.target ?? meta.targetM),
+    targetM: Math.round(meta.target ?? meta.targetM ?? r.len),
     lengthM: Math.round(r.len),
     estMinutes: Math.round((r.len / 1000 / WALK_SPEED_KMH) * 60),
     start: { lat: startNode.lat, lon: startNode.lon, nodeId: startNode.id },
+    end: { lat: endNode.lat, lon: endNode.lon, nodeId: endNode.id, bearingHome: Math.round(bearing(endNode.lat, endNode.lon, startNode.lat, startNode.lon)) },
+    shortestM: meta.shortestM ?? null,
     stops,
     legs: r.legs.map((l) => ({ from: l.from, to: l.to, lengthM: Math.round(l.len), nodes: l.nodes, edges: l.edges })),
     turns,
@@ -347,7 +351,7 @@ export function stopsWithAddedPoint(prepared, route, lat, lon, { radius = 80 } =
     pick = waypointStop(graph, n.node);
     if (taken.has(pick.id)) throw new Error('That point is already a stop.');
   }
-  const pts = [route.start, ...route.stops, route.start];
+  const pts = [route.start, ...route.stops, route.end ?? route.start];
   let bestIdx = 0;
   let bestAdd = Infinity;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -370,4 +374,225 @@ export function reorderStops(route, from, to) {
   const [s] = stops.splice(from, 1);
   stops.splice(to, 0, s);
   return stops;
+}
+
+// ---------------------------------------------------------------------------
+// Start-to-end routes
+
+/** Snap start and end to the street graph. */
+function snapEnds(graph, start, end) {
+  const a = nearestNode(graph, start.lat, start.lon, 400);
+  if (!a) throw new Error('No walkable streets near the start.');
+  const b = nearestNode(graph, end.lat, end.lon, 400);
+  if (!b) throw new Error('No walkable streets near the finish.');
+  if (a.node.id === b.node.id) throw new Error('The start and finish are the same place. Leave the finish empty for a loop.');
+  return [a.node, b.node];
+}
+
+/** The shortest safe walk from start to end (walk-cost weighted, so busy roads are avoided). */
+export function generateShortest(prepared, start, end) {
+  const { graph } = prepared;
+  const [s, e] = snapEnds(graph, start, end);
+  const legs = routeThrough(graph, s.id, [], null, { endNode: e.id });
+  if (!legs) throw new Error("Couldn't find a walking route between those two places.");
+  const len = legs[0].len;
+  const { nodes, edges } = assemble(graph, legs);
+  const { turns, decisions } = findTurns(graph, nodes, edges);
+  return finishRoute(prepared, s, { stops: [], legs, len, nodes, edges, turns, decisions }, { mode: 'p2p', choice: 'shortest', seed: 0, shortestM: Math.round(len) }, e);
+}
+
+/**
+ * Suggested longer walks for a start-to-end trip: about 1.3×, 1.6× and 2× the shortest route,
+ * rounded to 100 m, at least 300 m longer than the shortest, and no more than 8 km.
+ */
+export function suggestDistances(shortestM) {
+  const labels = ['A little longer', 'Scenic', 'The long way round'];
+  const out = [];
+  [1.3, 1.6, 2].forEach((f, i) => {
+    const m = Math.round((shortestM * f) / 100) * 100;
+    if (m - shortestM < 300 || m > 8000 || out.some((o) => o.lengthM === m)) return;
+    out.push({ lengthM: m, minutes: Math.round((m / 1000 / WALK_SPEED_KMH) * 60), label: labels[i] });
+  });
+  if (!out.length && shortestM <= 7000) {
+    const m = Math.round((shortestM + 500) / 100) * 100;
+    out.push({ lengthM: m, minutes: Math.round((m / 1000 / WALK_SPEED_KMH) * 60), label: 'Scenic' });
+  }
+  return out;
+}
+
+function polyLen(pts) {
+  let s = 0;
+  for (let i = 1; i < pts.length; i++) s += haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+  return s;
+}
+
+/**
+ * A start-to-end walk of about targetM metres that goes via salient landmarks.
+ * Ideal via points sit off the straight line (alternating or one-sided), pushed out until the
+ * straight-line path through them is about target ÷ 1.25; real landmarks near those points are used.
+ * options: { targetM, seed, include: ['cafe','park'], trials=50 }
+ */
+export function generateViaLandmarks(prepared, start, end, options = {}) {
+  const { graph, candidates } = prepared;
+  const { include = [], trials = 50, seed = Date.now() & 0xffffffff } = options;
+  const rng = mulberry32(seed);
+  const [s, e] = snapEnds(graph, start, end);
+  const shortest = routeThrough(graph, s.id, [], null, { endNode: e.id });
+  if (!shortest) throw new Error("Couldn't find a walking route between those two places.");
+  const shortestM = shortest[0].len;
+  const target = Math.max(options.targetM ?? shortestM * 1.5, shortestM + 200);
+  const D = haversine(s.lat, s.lon, e.lat, e.lon);
+  const k = target < 1600 ? 1 : target < 3200 ? 2 : 3;
+  const along = bearing(s.lat, s.lon, e.lat, e.lon);
+  const homeDist = dijkstra(graph, s.id, { weight: 'len', maxDist: target * 1.2 });
+  const pool = candidates.filter((c) => c.salience >= 0.2 && homeDist.has(c.nodeId) && c.nodeId !== s.id && c.nodeId !== e.id);
+
+  const idealPoints = (h, sides) => {
+    const pts = [];
+    for (let i = 1; i <= k; i++) {
+      const base = destination(s.lat, s.lon, (D * i) / (k + 1), along);
+      pts.push(destination(base.lat, base.lon, h, along + 90 * sides[i - 1]));
+    }
+    return pts;
+  };
+  // Offset h so that start → ideal points → end is about target/1.25 as the crow flies.
+  const solveH = (sides, crowTarget) => {
+    let lo = 0;
+    let hi = Math.max(200, crowTarget);
+    for (let it = 0; it < 30; it++) {
+      const mid = (lo + hi) / 2;
+      const L = polyLen([s, ...idealPoints(mid, sides), e]);
+      if (L < crowTarget) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  let scale = 1;
+  let best = null;
+  for (let t = 0; t < trials; t++) {
+    const side = rng() < 0.5 ? 1 : -1;
+    const zigzag = k >= 2 && rng() < 0.35;
+    const sides = Array.from({ length: k }, (_, i) => (zigzag && i % 2 ? -side : side));
+    const h = solveH(sides, (target / 1.25) * scale) * (0.85 + rng() * 0.3);
+    const ideals = idealPoints(h, sides);
+    const radius = Math.max(150, Math.min(h * 0.7, (D / (k + 1)) * 0.9 + 100));
+    const used = new Set();
+    const stops = [];
+    for (const ideal of ideals) {
+      let pick = null;
+      let pickScore = -Infinity;
+      for (const c of pool) {
+        if (used.has(c.id) || used.has(`n${c.nodeId}`)) continue;
+        const d = haversine(ideal.lat, ideal.lon, c.lat, c.lon);
+        if (d > radius) continue;
+        let sc = c.salience - (d / radius) * 1.1 + rng() * 0.25;
+        if (include.includes(c.category) && !stops.some((x) => x.category === c.category)) sc += 0.5;
+        if (stops.some((x) => x.category === c.category)) sc -= 0.15;
+        if (sc > pickScore) {
+          pickScore = sc;
+          pick = c;
+        }
+      }
+      if (!pick) {
+        const n = nearestNode(graph, ideal.lat, ideal.lon, radius);
+        if (!n || n.node.id === s.id || n.node.id === e.id || used.has(`n${n.node.id}`)) continue;
+        pick = waypointStop(graph, n.node);
+      }
+      used.add(pick.id);
+      used.add(`n${pick.nodeId}`);
+      stops.push(pick);
+    }
+    if (!stops.length) {
+      scale *= 1.2;
+      continue;
+    }
+    const legs = routeThrough(graph, s.id, stops, rng, { endNode: e.id });
+    if (!legs) continue;
+    const len = legs.reduce((a, l) => a + l.len, 0);
+    const { nodes, edges } = assemble(graph, legs);
+    const counts = new Map();
+    for (const x of edges) counts.set(x, (counts.get(x) ?? 0) + 1);
+    let reused = 0;
+    for (const [x, c] of counts) if (c > 1) reused += graph.edges[x].len * (c - 1);
+    const reuse = len ? reused / len : 0;
+    const avgSal = stops.reduce((a, x) => a + x.salience, 0) / stops.length;
+    const missing = include.filter((cat) => !stops.some((x) => x.category === cat)).length;
+    const score = 3 * Math.abs(len - target) / target + 2 * reuse - 0.5 * avgSal + 0.6 * missing;
+    if (!best || score < best.score) best = { score, stops, legs, len, nodes, edges };
+    if (len > 0) scale = Math.min(2.5, Math.max(0.4, scale * Math.min(1.4, Math.max(0.7, Math.pow(target / len, 0.7)))));
+  }
+  if (!best) throw new Error("Couldn't build a longer route here. Try the shortest route or a different distance.");
+  const { turns, decisions } = findTurns(graph, best.nodes, best.edges);
+  return finishRoute(prepared, s, { ...best, turns, decisions }, { mode: 'p2p', choice: 'distance', seed, target, include, shortestM: Math.round(shortestM) }, e);
+}
+
+/**
+ * More landmarks along a route, to help navigation: salient places within 50 m of the path first,
+ * then up to 120 m away, preferring ones at turns and junctions. With too few places, named
+ * corners where the route turns ("Mill Lane & High Street") are used. Excludes stops, turn landmarks and `exclude` ids.
+ * Returns [{id, name, category, kind, lat, lon, atTurn}] in walking order.
+ */
+const NEAR_ROUTE_M = 50;
+const VISIBLE_M = 120;
+export function moreLandmarks(prepared, route, { count = 3, exclude = [] } = {}) {
+  const { graph, candidates } = prepared;
+  const skip = new Set([...route.stops.map((s) => s.id), ...route.turns.filter((t) => t.landmark).map((t) => t.landmark.id), ...exclude]);
+  const pts = route.coords;
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  for (const [la, lo] of pts) {
+    minLat = Math.min(minLat, la); maxLat = Math.max(maxLat, la);
+    minLon = Math.min(minLon, lo); maxLon = Math.max(maxLon, lo);
+  }
+  const pad = 0.0013;
+  const scored = [];
+  for (const c of candidates) {
+    if (skip.has(c.id) || c.salience < 0.15) continue;
+    if (c.lat < minLat - pad || c.lat > maxLat + pad || c.lon < minLon - pad || c.lon > maxLon + pad) continue;
+    // distance to the route polyline, and the segment index for walking order
+    let bi = 0;
+    let bd = Infinity;
+    const kx = 111320 * Math.cos((c.lat * Math.PI) / 180);
+    for (let i = 1; i < pts.length; i++) {
+      const ax = (pts[i - 1][1] - c.lon) * kx, ay = (pts[i - 1][0] - c.lat) * 110540;
+      const bx = (pts[i][1] - c.lon) * kx, by = (pts[i][0] - c.lat) * 110540;
+      const dx = bx - ax, dy = by - ay;
+      const l2 = dx * dx + dy * dy;
+      const tt = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+      const d = Math.hypot(ax + tt * dx, ay + tt * dy);
+      if (d < bd) {
+        bd = d;
+        bi = i;
+      }
+    }
+    if (bd > VISIBLE_M) continue;
+    const atTurn = route.turns.some((t) => haversine(t.lat, t.lon, c.lat, c.lon) <= NEAR_ROUTE_M);
+    const node = graph.nodes.get(c.nodeId);
+    const atJunction = node && node.edges.length >= 3 && c.snapDist <= 30;
+    scored.push({ c, bi, bd, score: c.salience + (atTurn ? 0.3 : 0) + (atJunction ? 0.1 : 0) - bd / 200, atTurn });
+  }
+  // Places right by the path come first; ones a little further off (still visible) next.
+  scored.sort((a, b) => Number(b.bd <= NEAR_ROUTE_M) - Number(a.bd <= NEAR_ROUTE_M) || b.score - a.score);
+  // avoid clumps: keep picks at least 60 m apart
+  const picks = [];
+  for (const x of scored) {
+    if (picks.length >= count) break;
+    if (picks.some((p) => haversine(p.c.lat, p.c.lon, x.c.lat, x.c.lon) < 60)) continue;
+    picks.push(x);
+  }
+  // Where there are few places (quiet streets, rural paths), name the corners where you turn.
+  if (picks.length < count) {
+    for (let i = 0; i < route.turns.length && picks.length < count; i++) {
+      const t = route.turns[i];
+      if (t.landmark) continue;
+      const id = `junction/${t.nodeId}`;
+      if (skip.has(id) || picks.some((p) => p.c.id === id)) continue;
+      const names = streetNamesAt(graph, t.nodeId);
+      if (names.length < 2) continue;
+      picks.push({ c: { id, name: `${names[0]} & ${names[1]}`, category: 'junction', kind: 'junction', lat: t.lat, lon: t.lon }, bi: route.coords.findIndex(([la, lo]) => la === t.lat && lo === t.lon), atTurn: true });
+    }
+  }
+  return picks
+    .sort((a, b) => a.bi - b.bi)
+    .map(({ c, atTurn }) => ({ id: c.id, name: c.name ?? null, category: c.category, kind: c.kind, lat: c.lat, lon: c.lon, atTurn }));
 }

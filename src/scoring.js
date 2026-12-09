@@ -12,6 +12,9 @@ export function placementError(guess, stop) {
   return guess ? haversine(guess.lat, guess.lon, stop.lat, stop.lon) : null;
 }
 
+// Index -1 means "pointing back to the start from the finish" (start-to-end walks).
+const pointTarget = (route, i) => (i === -1 ? route.end : route.stops[i]);
+
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 /**
@@ -22,8 +25,8 @@ export function scoreWalk(session) {
   const { route } = session;
   const point = (session.pointing ?? []).map((p) => ({
     ...p,
-    trueDeg: route.stops[p.stopIndex].bearingHome,
-    errorDeg: Math.round(pointingError(p.guessDeg, route.stops[p.stopIndex].bearingHome)),
+    trueDeg: pointTarget(route, p.stopIndex).bearingHome,
+    errorDeg: Math.round(pointingError(p.guessDeg, pointTarget(route, p.stopIndex).bearingHome)),
   }));
   const place = route.stops.map((s, i) => {
     const e = placementError(session.placements?.[i], s);

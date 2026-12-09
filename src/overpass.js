@@ -164,7 +164,7 @@ export function overpassErrorText(text) {
  * Fetch the area's OSM data. `cache` is any { get(key), set(key, value) } (async ok).
  * Returns { key, data, fromCache }.
  */
-export async function fetchArea(lat, lon, radiusM, { cache, ...opts } = {}) {
+export async function fetchArea(lat, lon, radiusM, { cache, minRadiusM = 500, ...opts } = {}) {
   const key = areaKey(lat, lon, radiusM);
   if (cache) {
     const hit = await cache.get(key);
@@ -175,8 +175,8 @@ export async function fetchArea(lat, lon, radiusM, { cache, ...opts } = {}) {
     data = await overpassPost(buildOverpassQuery(lat, lon, radiusM), opts);
   } catch (err) {
     // A dense city can hit server memory or time limits: try once with a smaller area.
-    if (!(err instanceof MapDataError) || !err.tooBig || radiusM <= 500) throw err;
-    const smaller = Math.max(500, Math.round(radiusM * 0.6));
+    if (!(err instanceof MapDataError) || !err.tooBig || radiusM <= minRadiusM) throw err;
+    const smaller = Math.max(minRadiusM, Math.round(radiusM * 0.6));
     try {
       data = await overpassPost(buildOverpassQuery(lat, lon, smaller), opts);
     } catch (err2) {
@@ -186,4 +186,27 @@ export async function fetchArea(lat, lon, radiusM, { cache, ...opts } = {}) {
   }
   if (cache) await cache.set(key, data);
   return { key, data, fromCache: false };
+}
+
+/** Maximum straight-line distance between start and finish that we plan walks for. */
+export const MAX_TRIP_M = 5000;
+
+/**
+ * The area to download for a start-to-end trip: a circle around the midpoint big enough for
+ * detours up to about twice the straight-line distance. minRadiusM still covers both ends.
+ */
+export function areaForTrip(start, end) {
+  const R = 6371008.8;
+  const rad = Math.PI / 180;
+  const dLat = (end.lat - start.lat) * rad;
+  const dLon = (end.lon - start.lon) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(start.lat * rad) * Math.cos(end.lat * rad) * Math.sin(dLon / 2) ** 2;
+  const D = 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  return {
+    lat: (start.lat + end.lat) / 2,
+    lon: (start.lon + end.lon) / 2,
+    distanceM: D,
+    radiusM: Math.min(3500, Math.max(700, D * 1.1 + 300)),
+    minRadiusM: D / 2 + 300,
+  };
 }

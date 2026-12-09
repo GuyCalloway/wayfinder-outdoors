@@ -4,11 +4,12 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 
 ## How the app works
 
-**Default flow (opens on a map):**
-1. Paste a map link, type a place, or use your location. The app reopens on your last area next time.
-2. You get a loop route on the map. You can change it: tap the map to add a stop there, swap or remove stops, change length or difficulty, or get a new route.
-3. **Walk it from memory.** The map is hidden. **Hint** reveals a bit more each time: how far, how many turns, then the turn directions. **Quick map check** shows the map for 5 seconds. **I'm lost** shows the full map with your path so far and, if you turn it on, a live "you are here" dot. An optional gentle note, "You may be off the route", appears when GPS sees you more than 40 m from the route for two fixes in a row. It never says which way to go. Optional GPS records your path and detects arrival at each stop.
-4. **Results:** a score (from memory, and % of your path on the route) and a map of the route you actually took. Green is on the route and red is off it.
+**Default flow:**
+1. Enter a **start** and a **finish**: a place name, an OpenStreetMap or Google Maps link, coordinates, or 📍 your location. Leave the finish empty for a loop (15/30/45 min, easy/medium/hard, as before). The app reopens your last trip next time. Start and finish must be within 5 km of each other.
+2. Pick a route: **Shortest** (the shortest safe walk, avoiding busy roads), or one of up to three suggested longer distances (about 1.3×, 1.6× and 2× the shortest) that go via landmarks such as cafés, parks and monuments. You can still change it: tap the map to add a stop, swap or remove stops, or ask for a new route at the same distance.
+3. **Study the map.** North-up, with landmarks at turns marked ★ and named. **Show more landmarks** adds three more each tap: places within 50 m of the route first, then up to 120 m, preferring turns and junctions, and named corners ("Mill Lane & High Street") where there are few places. Extra landmarks also show on the map checks during the walk.
+4. **Walk it from memory.** The map is hidden. **Hint** reveals a bit more each time: how far, how many turns, then the turn directions. **Quick map check** shows the map for 5 seconds. **I'm lost** shows the full map with your path so far and, if you turn it on, a live "you are here" dot. An optional gentle note, "You may be off the route", appears when GPS sees you more than 40 m from the route for two fixes in a row. It never says which way to go. Optional GPS records your path and detects arrival at each stop.
+5. **Results:** a score (from memory, and % of your path on the route) and a map of the route you actually took. Green is on the route and red is off it.
 
 **Practise mode** is the longer drill from the build plan: timed north-up study, then at each stop you point to the start on a dial, then you take the shortcut home and place the stops on a blank map. It's reached from the route screen or from results.
 
@@ -34,7 +35,7 @@ Real-world walking routes from OpenStreetMap, built on the device, for walking f
 ## Run it
 
 ```
-npm test                       # 39 tests, Node 20+
+npm test                       # 48 tests, Node 20+
 npx serve .                    # or any static server, then open the root page
 ```
 
